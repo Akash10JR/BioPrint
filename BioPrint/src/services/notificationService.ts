@@ -1,0 +1,158 @@
+import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
+import { triggerInAppNotification } from "../context/NotificationContext";
+
+// Configure default notification handling behavior
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
+
+/**
+ * Requests permissions for push/local notifications
+ */
+export const requestNotificationPermissions = async (): Promise<boolean> => {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      if (Notification.permission === "granted") {
+        return true;
+      }
+      const permission = await Notification.requestPermission();
+      return permission === "granted";
+    }
+    return false;
+  }
+
+  try {
+    const { status: existingStatus } = await Notifications.getPermissionsAsync();
+    let finalStatus = existingStatus;
+
+    if (existingStatus !== "granted") {
+      const { status } = await Notifications.requestPermissionsAsync();
+      finalStatus = status;
+    }
+
+    if (finalStatus !== "granted") {
+      return false;
+    }
+
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("default", {
+        name: "default",
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: "#00E5FF",
+      });
+    }
+
+    return true;
+  } catch (error) {
+    console.log("Error requesting notification permissions:", error);
+    return false;
+  }
+};
+
+/**
+ * Triggers a local notification when an AI fingerprint scan completes
+ */
+export const sendScanCompleteNotification = async (
+  bloodGroup: string,
+  confidence?: number | string
+) => {
+  try {
+    const numConfidence =
+      typeof confidence === "string" ? parseFloat(confidence) : confidence;
+    const formattedConf = numConfidence
+      ? numConfidence <= 1
+        ? `${(numConfidence * 100).toFixed(0)}%`
+        : `${numConfidence}%`
+      : "";
+
+    const title = "BioPrint AI — Scan Complete 🩸";
+    const body = `Predicted Blood Group: ${bloodGroup}${
+      formattedConf ? ` (${formattedConf} confidence)` : ""
+    }`;
+
+    // Always trigger visual in-app banner
+    triggerInAppNotification(title, body);
+
+    // Trigger Web browser system notification if supported
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        let perm = Notification.permission;
+        if (perm === "default") {
+          perm = await Notification.requestPermission();
+        }
+        if (perm === "granted") {
+          new Notification(title, { body });
+        }
+      }
+      return;
+    }
+
+    // Trigger Mobile system notification
+    const hasPermission = await requestNotificationPermissions();
+    if (!hasPermission) return;
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        data: { bloodGroup },
+        sound: true,
+      },
+      trigger: null,
+    });
+  } catch (error) {
+    console.log("Notification Error:", error);
+  }
+};
+
+/**
+ * Sends a test notification to verify functionality
+ */
+export const sendTestNotification = async (): Promise<boolean> => {
+  try {
+    const title = "BioPrint AI Notifications Active 🔔";
+    const body = "You will receive alerts when your fingerprint scan predictions are ready.";
+
+    // Always trigger visual in-app banner
+    triggerInAppNotification(title, body);
+
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        let perm = Notification.permission;
+        if (perm === "default") {
+          perm = await Notification.requestPermission();
+        }
+        if (perm === "granted") {
+          new Notification(title, { body });
+          return true;
+        }
+      }
+      return true;
+    }
+
+    const hasPermission = await requestNotificationPermissions();
+    if (hasPermission) {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          sound: true,
+        },
+        trigger: null,
+      });
+    }
+
+    return true;
+  } catch (error) {
+    console.log("Test Notification Error:", error);
+    return false;
+  }
+};
