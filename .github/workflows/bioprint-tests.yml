@@ -1,0 +1,87 @@
+name: "BioPrint Test Suite CI"
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: "Run 300 Selenium & API Tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: "Checkout code"
+        uses: actions/checkout@v4
+
+      - name: "Setup Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "Setup Node.js"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: "Install System Dependencies"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y google-chrome-stable xvfb
+
+      - name: "Install Backend Requirements"
+        working-directory: BioPrint-AI
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install uvicorn fastapi requests pytest openpyxl
+
+      - name: "Start FastAPI Server"
+        working-directory: BioPrint-AI
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "3"
+        run: |
+          nohup uvicorn api.server:app --host 127.0.0.1 --port 8000 > server.log 2>&1 &
+          echo "FastAPI backend started in background"
+
+      - name: "Install Mobile Web Requirements"
+        working-directory: BioPrint
+        run: |
+          npm ci --ignore-scripts --legacy-peer-deps
+
+      - name: "Start Expo Web Server"
+        working-directory: BioPrint
+        run: |
+          nohup npx expo start --web --port 8081 > expo.log 2>&1 &
+          echo "Expo Web server started in background"
+
+      - name: "Install Test Runner Requirements"
+        working-directory: bioprint-tests
+        run: |
+          pip install -r selenium_ui/requirements.txt
+          pip install -r api/requirements.txt
+
+      - name: "Wait for Services to Hydrate"
+        run: |
+          echo "Waiting for ports 8000 and 8081 to be ready..."
+          sleep 15
+          curl -I http://127.0.0.1:8000/health || true
+          curl -I http://127.0.0.1:8081 || true
+
+      - name: "Run 300 Tests"
+        working-directory: bioprint-tests
+        env:
+          HEADLESS: "true"
+          BIOPRINT_WEB_URL: "http://127.0.0.1:8081"
+        run: |
+          python run_all_tests.py
+
+      - name: "Upload Test Report Excel"
+        uses: actions/upload-artifact@v4
+        with:
+          name: bioprint-selenium-report
+          path: bioprint-tests/reports/bioprint-selenium-report.xlsx
+          if-no-files-found: error

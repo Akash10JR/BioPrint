@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "fyp",
+    "slug": "fyp",
+    "android": {
+      "package": "com.akash.fyp"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "4c86f7dc-0b1a-4c11-bdd4-a5c399bacf4d"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "bioprint-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev:backend": "cd BioPrint-AI && uvicorn api.server:app --host 0.0.0.0 --port 8000 --reload",
+    "dev:frontend": "cd BioPrint && npm run start",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\""
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

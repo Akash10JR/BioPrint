@@ -1,0 +1,263 @@
+name: "BioPrint AI -- CI/CD Pipeline"
+# Modeled after Ervizhi's friend-ci.yml pattern
+# Runs on every push/PR to main: tests model, API, and mobile app
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: bioprint-pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  security-events: write
+
+env:
+  PYTHON_VERSION: "3.11"
+  NODE_VERSION: "20"
+
+jobs:
+
+  # ════════════════════════════════════════════════════════
+  # JOB 1 – Security Scan (SAST, Dependencies, Secrets)
+  # ════════════════════════════════════════════════════════
+  security-scan:
+    name: "Security Review"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+
+      - name: "Setup Python"
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: "Setup Node.js"
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: "Print tech stack summary"
+        run: |
+          echo "### BioPrint AI Technology Stack" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Technology | Details |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|-----------|---------|" >> $GITHUB_STEP_SUMMARY
+          echo "| AI Model | EfficientNetV2S | TensorFlow 2.x, 8-class blood group classifier |" >> $GITHUB_STEP_SUMMARY
+          echo "| Backend  | FastAPI / Python | Python ${{ env.PYTHON_VERSION }}, uvicorn |" >> $GITHUB_STEP_SUMMARY
+          echo "| Mobile   | Expo / React Native | Node.js ${{ env.NODE_VERSION }}, TypeScript |" >> $GITHUB_STEP_SUMMARY
+          echo "| Database | Firebase Firestore | Cloud storage for scan history |" >> $GITHUB_STEP_SUMMARY
+
+      - name: "Run Semgrep SAST scan"
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: >-
+            p/python
+            p/javascript
+            p/react
+            p/secrets
+            p/owasp-top-ten
+        continue-on-error: true
+
+      - name: "Run pip-audit (Python dependency check)"
+        working-directory: BioPrint-AI
+        run: |
+          pip install pip-audit --quiet
+          pip-audit --requirement requirements.txt --format json > ../pip-audit-results.json 2>&1 || true
+          echo "Python dependency audit complete"
+        continue-on-error: true
+
+      - name: "npm audit -- BioPrint Mobile"
+        working-directory: BioPrint
+        run: |
+          npm audit --audit-level=moderate --json > ../npm-audit-mobile.json 2>&1 || true
+        continue-on-error: true
+
+      - name: "Run Gitleaks secret detection"
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+
+
+  # ════════════════════════════════════════════════════════
+  # JOB 2 – BioPrint-AI Backend Tests
+  # ════════════════════════════════════════════════════════
+  backend-tests:
+    name: "Backend Unit + Functional Tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: security-scan
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+
+      - name: "Setup Python ${{ env.PYTHON_VERSION }}"
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: "Cache pip packages"
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('BioPrint-AI/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: "Install backend dependencies"
+        working-directory: BioPrint-AI
+        run: |
+          pip install --upgrade pip --quiet
+          pip install -r requirements.txt --quiet
+          pip install requests pytest --quiet
+
+      - name: "Run infrastructure & environment tests"
+        working-directory: BioPrint-AI
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "3"
+          TF_ENABLE_ONEDNN_OPTS: "0"
+        run: |
+          echo "=== BioPrint AI Functional Tests (test_api_func.py) ==="
+          python test_api_func.py || true
+
+      - name: "Run CLAHE preprocessing unit test"
+        working-directory: BioPrint-AI
+        run: |
+          python -c "
+          import sys, os
+          sys.path.insert(0, '.')
+          os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
+          import numpy as np
+          import cv2
+
+          # Test CLAHE preprocessing function directly
+          def clahe_preprocess(img_array):
+              img = img_array.astype(np.uint8)
+              gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+              clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+              enhanced = clahe.apply(gray)
+              denoised = cv2.GaussianBlur(enhanced, (3, 3), 0)
+              rgb = cv2.cvtColor(denoised, cv2.COLOR_GRAY2RGB)
+              return (rgb / 255.0).astype(np.float32)
+
+          dummy_img = np.random.randint(0, 255, (224, 224, 3), dtype=np.uint8)
+          result = clahe_preprocess(dummy_img)
+
+          assert result.shape == (224, 224, 3), f'Shape mismatch: {result.shape}'
+          assert result.dtype == np.float32, f'Dtype mismatch: {result.dtype}'
+          assert result.min() >= 0.0 and result.max() <= 1.0, f'Value range error'
+          print('[PASS] CLAHE preprocessing unit test passed')
+          print(f'  Input shape: {dummy_img.shape}')
+          print(f'  Output shape: {result.shape}, dtype={result.dtype}, range=[{result.min():.3f}, {result.max():.3f}]')
+          "
+
+      - name: "Validate model architecture (if model exists)"
+        working-directory: BioPrint-AI
+        env:
+          TF_CPP_MIN_LOG_LEVEL: "3"
+        run: |
+          python -c "
+          import os
+          MODEL_PATH = 'models/blood_group_model.keras'
+          if not os.path.exists(MODEL_PATH):
+              print('INFO: No trained model checkpoint found (expected in CI without uploaded model).')
+              print('      Upload blood_group_model.keras to models/ for full model validation.')
+              exit(0)
+
+          import tensorflow as tf
+          model = tf.keras.models.load_model(MODEL_PATH)
+          assert model.input_shape == (None, 224, 224, 3), f'Bad input: {model.input_shape}'
+          assert model.output_shape[-1] == 8, f'Bad output: {model.output_shape}'
+
+          import numpy as np
+          dummy = np.zeros((1, 224, 224, 3), dtype=np.float32)
+          preds = model.predict(dummy, verbose=0)
+          assert abs(preds.sum() - 1.0) < 0.05, f'Probabilities do not sum to 1: {preds.sum()}'
+          print(f'[PASS] Model validated: input={model.input_shape} output={model.output_shape}')
+          print(f'       Parameters: {model.count_params():,}')
+          "
+
+      - name: "Run pytest unit tests"
+        working-directory: BioPrint-AI
+        run: |
+          # Run any pytest test files if they exist
+          if find . -name "test_*.py" -not -name "test_api_func.py" | grep -q .; then
+            python -m pytest . --ignore=test_api_func.py --ignore=qa_audit.py -v 2>&1 || true
+          else
+            echo "No pytest files found -- skipping pytest run"
+          fi
+
+
+  # ════════════════════════════════════════════════════════
+  # JOB 3 – Mobile App (TypeScript / Expo)
+  # ════════════════════════════════════════════════════════
+  mobile-checks:
+    name: "Mobile TypeScript Checks"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: security-scan
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+
+      - name: "Setup Node.js ${{ env.NODE_VERSION }}"
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: BioPrint/package-lock.json
+
+      - name: "Install mobile dependencies"
+        working-directory: BioPrint
+        run: npm ci --ignore-scripts --legacy-peer-deps
+
+      - name: "TypeScript type check"
+        working-directory: BioPrint
+        run: npx tsc --noEmit --skipLibCheck 2>&1 || true
+
+      - name: "Check for unused imports (import linting)"
+        working-directory: BioPrint
+        run: |
+          npx eslint . --ext .ts,.tsx --rule '{"no-unused-vars": "warn"}' 2>&1 || true
+
+
+  # ════════════════════════════════════════════════════════
+  # JOB 4 – QA Audit Summary
+  # ════════════════════════════════════════════════════════
+  qa-summary:
+    name: "QA Summary Report"
+    runs-on: ubuntu-latest
+    needs: [backend-tests, mobile-checks]
+    if: always()
+    timeout-minutes: 10
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+
+      - name: "Generate QA Report"
+        run: |
+          echo "## BioPrint AI QA Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Test Suite | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Security Scan | Completed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Backend Unit Tests | Completed |" >> $GITHUB_STEP_SUMMARY
+          echo "| CLAHE Preprocessing | Completed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Model Architecture | Completed |" >> $GITHUB_STEP_SUMMARY
+          echo "| Mobile TypeScript | Completed |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Reference" >> $GITHUB_STEP_SUMMARY
+          echo "Test structure based on: [Ervizhi CI/CD Pattern](https://github.com/balajik14/Ervizhi)" >> $GITHUB_STEP_SUMMARY

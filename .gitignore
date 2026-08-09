@@ -1,0 +1,13 @@
+node_modules/
+.pytest_cache/
+__pycache__/
+*.zip
+*.keras
+*.h5
+*.joblib
+colab_upload/
+dataset_balanced/
+BioPrint-AI/uploads/
+BioPrint-AI/colab_upload/
+BioPrint-AI/models/*.keras
+BioPrint-AI/models/*.h5

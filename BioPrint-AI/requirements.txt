@@ -1,0 +1,13 @@
+tensorflow
+opencv-python
+numpy
+pandas
+matplotlib
+scikit-learn
+fastapi
+uvicorn
+python-multipart
+pillow
+firebase-admin
+python-dotenv
+mediapipe
