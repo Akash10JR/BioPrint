@@ -13,7 +13,7 @@ export interface SendEmailReportParams {
   scanDate?: string;
 }
 
-const CLOUD_AI_URL = "";
+const CLOUD_AI_URL = "https://bioprint-ai.onrender.com";
 
 const getDevServerIP = () => {
   if (Platform.OS === "web") {

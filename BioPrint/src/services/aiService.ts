@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 // after you deploy BioPrint-AI backend to the cloud.
 // Leave empty to auto-detect local dev server IP.
 // ──────────────────────────────────────────────────────────────────────────────
-const CLOUD_AI_URL = ""; // e.g. "https://bioprint-ai.onrender.com"
+const CLOUD_AI_URL = "https://bioprint-ai.onrender.com"; // e.g. "https://bioprint-ai.onrender.com"
 
 // Determine the development machine IP address dynamically (works for both iOS and Android)
 const getDevServerIP = () => {
