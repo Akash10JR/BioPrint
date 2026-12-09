@@ -85,54 +85,6 @@
 
 ---
 
-## ⚙️ Environment & Firebase Configuration
-
-### 1. Backend Secrets (`BioPrint-AI/.env` — never committed to Git)
-Create `BioPrint-AI/.env` if you want live external Email, SMS, or WhatsApp delivery:
-```env
-# Email (Gmail / SMTP)
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your-email@gmail.com
-SMTP_PASSWORD=your-app-password
-SMTP_FROM="BioPrint <your-email@gmail.com>"
-
-# Indian SMS (Fast2SMS or Twilio)
-FAST2SMS_API_KEY=your-fast2sms-key
-# TWILIO_ACCOUNT_SID=...
-# TWILIO_AUTH_TOKEN=...
-# TWILIO_FROM_NUMBER=+1...
-
-# WhatsApp Business / Twilio WhatsApp
-# WHATSAPP_ACCESS_TOKEN=...
-# WHATSAPP_PHONE_NUMBER_ID=...
-# TWILIO_WHATSAPP_FROM=whatsapp:+14155238886
-```
-
-### 2. Firebase Firestore Rules
-Enable **Email/Password** and **Google** providers in Firebase Authentication, and publish Firestore rules for authenticated access:
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{collection}/{docId} {
-      allow read, write: if request.auth != null && collection in [
-        'users',
-        'donors',
-        'predictions',
-        'donations',
-        'bloodInventory',
-        'bloodRequests',
-        'appointments',
-        'notifications'
-      ];
-    }
-  }
-}
-```
-
----
-
 ## 🚦 Running Locally
 
 ### 1. Start the AI & Alert Backend (`BioPrint-AI`)
