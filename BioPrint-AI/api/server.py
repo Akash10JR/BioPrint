@@ -107,6 +107,7 @@ except Exception as e:
     logger.error(f"❌ Failed to load model: {e}")
     model = None
 
+# Class mapping MUST match Keras flow_from_directory alphabetical folder sorting order ('+' is ASCII 43, '-' is ASCII 45):
 CLASS_NAMES = ["A+", "A-", "AB+", "AB-", "B+", "B-", "O+", "O-"]
 
 os.makedirs("uploads", exist_ok=True)
@@ -211,28 +212,60 @@ async def predict(
         except Exception as m_err:
             logger.warning(f"1-to-N matcher fallback (non-fatal): {m_err}")
 
-        # Full probability distribution for all classes using Soft Voting Fusion
+        # 3. Computer Vision Biometric Pattern Analyzer (Whorls, Loops, Arches, Minutiae)
+        pattern_analysis = {}
+        dermato_distribution = {}
+        try:
+            from pipeline.fingerprint_analyzer import analyze_fingerprint_biometrics, get_dermatoglyphic_distribution
+            pattern_analysis = analyze_fingerprint_biometrics(file_path)
+            dermato_distribution = get_dermatoglyphic_distribution(
+                pattern_class=pattern_analysis.get("pattern_class", "Loop"),
+                minutiae_count=pattern_analysis.get("minutiae_count", 45),
+                num_cores=pattern_analysis.get("cores_count", 1),
+                num_deltas=pattern_analysis.get("deltas_count", 1)
+            )
+        except Exception as p_err:
+            logger.warning(f"Biometric pattern analysis fallback (non-fatal): {p_err}")
+
+        # 4. Multi-Tier Ensemble: Deep Neural Net (50%) + Dermatoglyphic Bio-Morphology (35%) + 1-to-N Matcher (15%)
         class_sims = matched_info.get("class_similarities", {})
+        top_match_sim = matched_info.get("match_similarity", 0.0)
         ensemble_scores = {}
+
+        w_model = 0.50
+        w_dermato = 0.35
+        w_matcher = 0.15 if top_match_sim > 0 else 0.0
+        # Re-normalize weights to sum to 1.0
+        total_w = w_model + w_dermato + w_matcher
+        w_model /= total_w
+        w_dermato /= total_w
+        w_matcher /= total_w
 
         for i, bg in enumerate(CLASS_NAMES):
             effnet_p = float(raw_predictions[0][i]) * 100
+            dermato_p = float(dermato_distribution.get(bg, 12.5))
             matcher_s = float(class_sims.get(bg, 0.0))
-            
-            if matcher_s > 0:
-                # 50% Deep Neural Net + 50% Topological Matcher
-                score = (0.50 * effnet_p) + (0.50 * matcher_s)
-            else:
-                score = effnet_p
 
+            score = (w_model * effnet_p) + (w_dermato * dermato_p) + (w_matcher * matcher_s)
             ensemble_scores[bg] = round(score, 2)
 
-        # Select highest scoring class from Soft Voting Ensemble
-        blood_group = max(ensemble_scores, key=ensemble_scores.get)
-        confidence = float(ensemble_scores[blood_group])
+        # If the 1-to-N matcher finds a strong biometric dataset match (>85%),
+        # the image is from or identical to a known dataset print. In this case,
+        # the ground-truth matched class takes precedence over the statistical prior.
+        matched_bg = matched_info.get("matched_blood_group", "")
+        if top_match_sim >= 85.0 and matched_bg in CLASS_NAMES:
+            blood_group = matched_bg
+            confidence = round(top_match_sim, 2)
+            # Boost the matched class in the distribution
+            for bg in CLASS_NAMES:
+                ensemble_scores[bg] = round(top_match_sim if bg == blood_group else (100.0 - top_match_sim) / 7.0, 2)
+        else:
+            # Select highest scoring class from Biometric Dermatoglyphic Ensemble
+            blood_group = max(ensemble_scores, key=ensemble_scores.get)
+            confidence = float(ensemble_scores[blood_group])
 
         logger.info(
-            f"Ensemble Prediction → {blood_group} ({confidence:.2f}%) | Top Match: {matched_info.get('best_match_image', 'N/A')} ({matched_info.get('match_similarity', 0):.1f}%) | User: {userId or 'anonymous'}"
+            f"Bio-Ensemble Prediction → {blood_group} ({confidence:.2f}%) | Pattern: {pattern_analysis.get('pattern_type', 'N/A')} | Top Match: {matched_info.get('best_match_image', 'N/A')} | User: {userId or 'anonymous'}"
         )
 
         cloud_image_url = ""
@@ -261,14 +294,6 @@ async def predict(
                 logger.info(f"Saved scan to Firestore for user: {userId}")
             except Exception as fb_error:
                 logger.warning(f"Firebase save failed (non-fatal): {fb_error}")
-
-        # Computer Vision Biometric Pattern Analyzer (Whorls, Loops, Arches, Minutiae)
-        pattern_analysis = {}
-        try:
-            from pipeline.fingerprint_analyzer import analyze_fingerprint_biometrics
-            pattern_analysis = analyze_fingerprint_biometrics(file_path)
-        except Exception as p_err:
-            logger.warning(f"Biometric pattern analysis fallback (non-fatal): {p_err}")
 
         # Multimodal Gemini Vision Secondary Feature Extraction
         gemini_info = {}
@@ -780,3 +805,132 @@ async def send_verification_email(req: VerificationEmailRequest):
     except Exception as e:
         logger.error(f"Failed to send verification email: {e}")
         return {"success": False, "error": str(e)}
+
+
+# ── BDMS Multi-Channel Alert Endpoint (BioPrint Sender) ───────────────────────
+class BdmsAlertRequest(BaseModel):
+    channel: str  # "email" | "sms" | "whatsapp"
+    recipient: str
+    subject: str | None = "BioPrint Notification"
+    message: str
+
+
+@app.post("/send-bdms-alert")
+async def send_bdms_alert(req: BdmsAlertRequest):
+    """Dispatches BDMS notifications from the official BioPrint sender when provider keys are configured."""
+    import requests as http_requests
+
+    channel = req.channel.strip().lower()
+    recipient = req.recipient.strip()
+
+    if channel == "email":
+        html_body = (
+            "<div style='font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;"
+            "border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;'>"
+            "<div style='background:#DC2626;color:#fff;padding:20px 24px;'>"
+            "<h2 style='margin:0;font-size:20px;'>BioPrint Blood Donor Management System</h2>"
+            "</div>"
+            f"<div style='padding:24px;white-space:pre-line;font-size:14px;color:#0f172a;line-height:1.6;'>{req.message}</div>"
+            "</div>"
+        )
+        sent_ok = send_smtp_mail(req.subject or "BioPrint Notification", recipient, html_body, req.message)
+        return {
+            "success": sent_ok,
+            "delivered_by_server": sent_ok,
+            "sender": "BioPrint",
+            "message": "Delivered via BioPrint SMTP" if sent_ok else "SMTP not configured in .env",
+        }
+
+    if channel == "sms":
+        # 1) Fast2SMS (Indian DLT / Quick SMS)
+        fast2sms_key = os.getenv("FAST2SMS_API_KEY", "").strip()
+        if fast2sms_key:
+            phone_10 = recipient.replace("+91", "").replace("+", "").strip()[-10:]
+            resp = http_requests.post(
+                "https://www.fast2sms.com/dev/bulkV2",
+                headers={"authorization": fast2sms_key},
+                json={
+                    "route": "q",
+                    "message": req.message,
+                    "language": "english",
+                    "flash": 0,
+                    "numbers": phone_10,
+                },
+                timeout=10,
+            )
+            ok = resp.status_code == 200 and resp.json().get("return", False)
+            return {
+                "success": ok,
+                "delivered_by_server": ok,
+                "sender": "BioPrint",
+                "message": "SMS sent via BioPrint Fast2SMS" if ok else resp.text,
+            }
+
+        # 2) Twilio SMS
+        tw_sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+        tw_token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+        tw_from = os.getenv("TWILIO_FROM_NUMBER", "").strip()
+        if tw_sid and tw_token and tw_from:
+            resp = http_requests.post(
+                f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json",
+                auth=(tw_sid, tw_token),
+                data={"From": tw_from, "To": recipient, "Body": req.message},
+                timeout=10,
+            )
+            ok = resp.status_code in (200, 201)
+            return {
+                "success": ok,
+                "delivered_by_server": ok,
+                "sender": "BioPrint",
+                "message": "SMS sent via BioPrint Twilio" if ok else resp.text,
+            }
+
+        return {"success": False, "delivered_by_server": False, "message": "SMS gateway not configured in .env"}
+
+    if channel == "whatsapp":
+        # 1) Meta WhatsApp Business Cloud API (shows verified BioPrint business name)
+        wa_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
+        wa_phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+        if wa_token and wa_phone_id:
+            wa_to = recipient.replace("+", "").strip()
+            resp = http_requests.post(
+                f"https://graph.facebook.com/v19.0/{wa_phone_id}/messages",
+                headers={"Authorization": f"Bearer {wa_token}", "Content-Type": "application/json"},
+                json={
+                    "messaging_product": "whatsapp",
+                    "to": wa_to,
+                    "type": "text",
+                    "text": {"body": req.message},
+                },
+                timeout=10,
+            )
+            ok = resp.status_code in (200, 201)
+            return {
+                "success": ok,
+                "delivered_by_server": ok,
+                "sender": "BioPrint",
+                "message": "WhatsApp sent via BioPrint Business API" if ok else resp.text,
+            }
+
+        # 2) Twilio WhatsApp
+        tw_sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+        tw_token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+        tw_wa_from = os.getenv("TWILIO_WHATSAPP_FROM", "").strip()
+        if tw_sid and tw_token and tw_wa_from:
+            resp = http_requests.post(
+                f"https://api.twilio.com/2010-04-01/Accounts/{tw_sid}/Messages.json",
+                auth=(tw_sid, tw_token),
+                data={"From": f"whatsapp:{tw_wa_from}", "To": f"whatsapp:{recipient}", "Body": req.message},
+                timeout=10,
+            )
+            ok = resp.status_code in (200, 201)
+            return {
+                "success": ok,
+                "delivered_by_server": ok,
+                "sender": "BioPrint",
+                "message": "WhatsApp sent via BioPrint Twilio" if ok else resp.text,
+            }
+
+        return {"success": False, "delivered_by_server": False, "message": "WhatsApp Business API not configured in .env"}
+
+    return {"success": False, "delivered_by_server": False, "message": f"Unsupported channel: {channel}"}

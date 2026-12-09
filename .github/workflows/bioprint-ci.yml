@@ -258,6 +258,4 @@ jobs:
           echo "| CLAHE Preprocessing | Completed |" >> $GITHUB_STEP_SUMMARY
           echo "| Model Architecture | Completed |" >> $GITHUB_STEP_SUMMARY
           echo "| Mobile TypeScript | Completed |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Reference" >> $GITHUB_STEP_SUMMARY
-          echo "Test structure based on: [Ervizhi CI/CD Pattern](https://github.com/balajik14/Ervizhi)" >> $GITHUB_STEP_SUMMARY
+

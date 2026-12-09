@@ -15,7 +15,10 @@ import glob
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import seaborn as sns
+try:
+    import seaborn as sns
+except ImportError:
+    sns = None
 from sklearn.utils.class_weight import compute_class_weight
 
 if hasattr(sys.stdout, 'reconfigure'):

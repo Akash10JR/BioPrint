@@ -1,22 +1,21 @@
 import React, { useCallback, useContext, useState } from "react";
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  Image,
-} from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
-import { LinearGradient } from "expo-linear-gradient";
+
 import { ThemeContext } from "../../context/ThemeContext";
 import { auth } from "../../config/firebase";
 import { deleteScanResult, getUserScanHistory } from "../../services/scanService";
 import AmbientBackground from "../../components/AmbientBackground";
+import { Design, getSurfaceColors } from "../../constants/design";
 
 export default function HistoryScreenWeb({ navigation }: any) {
-  const { theme } = useContext(ThemeContext);
+  const { darkMode } = useContext(ThemeContext);
+  const { width } = useWindowDimensions();
+  const isDark = darkMode === true;
+  const surface = getSurfaceColors(isDark);
+  const isCompact = width < 700;
+  const cardWidth = width >= 1180 ? "31.8%" : width >= 820 ? "48.6%" : "100%";
   const [history, setHistory] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -24,173 +23,64 @@ export default function HistoryScreenWeb({ navigation }: any) {
     try {
       setLoading(true);
       const user = auth.currentUser;
-      if (!user) {
-        setHistory([]);
-        return;
-      }
-      const data = await getUserScanHistory(user.uid);
-      setHistory(data);
+      if (!user) return setHistory([]);
+      setHistory(await getUserScanHistory(user.uid));
     } catch (error) {
-      Alert.alert("History Failed", "Unable to load scan history.");
+      Alert.alert("Could not load records", "Please check your connection and try again.");
     } finally {
       setLoading(false);
     }
   };
 
-  useFocusEffect(
-    useCallback(() => {
-      loadHistory();
-    }, [])
-  );
-
+  useFocusEffect(useCallback(() => { loadHistory(); }, []));
   const handleDelete = async (scanId: string) => {
     try {
       await deleteScanResult(scanId);
       await loadHistory();
     } catch (error) {
-      Alert.alert("Delete Failed", "Unable to delete scan.");
+      Alert.alert("Could not delete record", "Please try again.");
     }
   };
+  const getDate = (createdAt: any) => createdAt?.toDate ? createdAt.toDate() : createdAt ? new Date(createdAt) : null;
+  const formatDate = (createdAt: any) => getDate(createdAt)?.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) || "Date unavailable";
+  const formatTime = (createdAt: any) => getDate(createdAt)?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) || "Time unavailable";
 
-  const formatDate = (createdAt: any) => {
-    if (!createdAt) return "Unknown date";
-    const date = createdAt.toDate ? createdAt.toDate() : new Date();
-    return date.toLocaleDateString();
-  };
-
-  const formatTime = (createdAt: any) => {
-    if (!createdAt) return "Unknown time";
-    const date = createdAt.toDate ? createdAt.toDate() : new Date();
-    return date.toLocaleTimeString();
-  };
-
-  return (
-    <View style={{ flex: 1, backgroundColor: theme.background }}>
-      <AmbientBackground />
-      <ScrollView
-        style={{ flex: 1, backgroundColor: "transparent" }}
-        contentContainerStyle={{
-          padding: 40,
-          alignItems: "center"
-        }}
-        showsVerticalScrollIndicator={false}
-      >
-      <View style={{ width: '100%', maxWidth: 1200 }}>
-        
-        {/* Header */}
-        <View style={{ marginBottom: 40 }}>
-          <Text
-            style={{
-              color: theme.text,
-              fontSize: 42,
-              fontWeight: "900",
-            }}
-          >
-            Patient Database
-          </Text>
-          <Text
-            style={{
-              color: theme.subText,
-              marginTop: 12,
-              fontSize: 18,
-            }}
-          >
-            A complete grid view of your biometric AI predictions.
-          </Text>
+  return <View style={{ flex: 1, backgroundColor: surface.page }}>
+    <AmbientBackground />
+    <ScrollView contentContainerStyle={{ paddingHorizontal: isCompact ? 18 : Design.pagePadding, paddingVertical: isCompact ? 24 : 36, alignItems: "center" }} showsVerticalScrollIndicator={false}>
+      <View style={{ width: "100%", maxWidth: Design.contentMaxWidth }}>
+        <View style={{ flexDirection: isCompact ? "column" : "row", justifyContent: "space-between", alignItems: isCompact ? "flex-start" : "flex-end", gap: 14, marginBottom: 28 }}>
+          <View>
+            <Text style={{ color: "#2563EB", fontSize: 12, fontWeight: "800", letterSpacing: 0.9, textTransform: "uppercase" }}>Scan records</Text>
+            <Text style={{ color: surface.heading, fontSize: isCompact ? 30 : 36, fontWeight: "800", letterSpacing: -0.8, marginTop: 7 }}>Analysis history</Text>
+            <Text style={{ color: surface.body, fontSize: 15, marginTop: 8 }}>Saved fingerprint analyses linked to your account.</Text>
+          </View>
+          {!loading && <View style={{ backgroundColor: surface.surface, borderWidth: 1, borderColor: surface.border, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 7, flexDirection: "row", alignItems: "center" }}><Feather name="database" size={14} color="#2563EB" /><Text style={{ color: surface.body, fontSize: 12, fontWeight: "700", marginLeft: 6 }}>{history.length} {history.length === 1 ? "record" : "records"}</Text></View>}
         </View>
 
-        {loading ? (
-          <View style={{ marginTop: 80, alignItems: "center" }}>
-            <ActivityIndicator size="large" color={theme.primary} />
-            <Text style={{ color: theme.subText, marginTop: 18, fontSize: 18 }}>
-              Loading database...
-            </Text>
-          </View>
-        ) : history.length === 0 ? (
-          <View style={{ marginTop: 80, alignItems: "center", backgroundColor: theme.card, padding: 60, borderRadius: 30 }}>
-            <Text style={{ fontSize: 90 }}>📂</Text>
-            <Text style={{ color: theme.text, fontSize: 28, fontWeight: "bold", marginTop: 20 }}>
-              Database Empty
-            </Text>
-            <Text style={{ color: theme.subText, marginTop: 12, textAlign: "center", fontSize: 18, maxWidth: 400 }}>
-              Your scan records will automatically populate this grid once you process a fingerprint.
-            </Text>
-          </View>
-        ) : (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', marginHorizontal: -15 }}>
-            {history.map((item: any) => (
-              <View key={item.id} style={{ width: '33.33%', minWidth: 320, padding: 15 }}>
-                <LinearGradient
-                  colors={[theme.primary, theme.secondary]}
-                  style={{
-                    borderRadius: 30,
-                    padding: 30,
-                    elevation: 4,
-                    height: '100%'
-                  }}
-                >
-                  <TouchableOpacity
-                    onPress={() => navigation.navigate("ScanDetail", { scan: item })}
-                    activeOpacity={0.85}
-                    style={{ flex: 1 }}
-                  >
-                    {item.imageUrl ? (
-                      <Image
-                        source={{ uri: item.imageUrl }}
-                        style={{
-                          width: "100%",
-                          height: 200,
-                          borderRadius: 22,
-                          marginBottom: 20,
-                          backgroundColor: 'rgba(0,0,0,0.1)'
-                        }}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View style={{ width: "100%", height: 200, borderRadius: 22, marginBottom: 20, backgroundColor: 'rgba(0,0,0,0.1)', justifyContent: 'center', alignItems: 'center' }}>
-                         <Text style={{ fontSize: 60 }}>🖐️</Text>
-                      </View>
-                    )}
-
-                    <Text style={{ color: "#000", fontSize: 20, fontWeight: "900", textTransform: 'uppercase', letterSpacing: 1 }}>
-                      Blood Group
-                    </Text>
-
-                    <Text style={{ color: "#000", fontSize: 60, fontWeight: "900", marginTop: 10 }}>
-                      {item.bloodGroup}
-                    </Text>
-
-                    <View style={{ backgroundColor: 'rgba(0,0,0,0.1)', padding: 12, borderRadius: 12, marginTop: 16 }}>
-                      <Text style={{ color: "#000", fontWeight: "bold", fontSize: 16 }}>
-                        Confidence: {item.confidence}
-                      </Text>
-                    </View>
-
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}>
-                      <Text style={{ color: "#111", fontWeight: "bold" }}>{formatDate(item.createdAt)}</Text>
-                      <Text style={{ color: "#111", fontWeight: "bold" }}>{formatTime(item.createdAt)}</Text>
-                    </View>
-
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    onPress={() => handleDelete(item.id)}
-                    activeOpacity={0.8}
-                    style={{ marginTop: 24 }}
-                  >
-                    <View style={{ backgroundColor: "#000", paddingVertical: 16, borderRadius: 20 }}>
-                      <Text style={{ color: "#fff", textAlign: "center", fontWeight: "bold", fontSize: 16 }}>
-                        Delete Record
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                </LinearGradient>
+        {loading ? <View style={{ minHeight: 300, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color="#2563EB" size="large" /><Text style={{ color: surface.body, fontSize: 14, marginTop: 14 }}>Loading scan records…</Text></View>
+        : history.length === 0 ? <View style={{ backgroundColor: surface.surface, borderWidth: 1, borderColor: surface.border, borderRadius: Design.radius.xl, padding: isCompact ? 28 : 48, alignItems: "center", justifyContent: "center", minHeight: 330 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 20, backgroundColor: isDark ? "#172A4D" : "#E8F0FE", alignItems: "center", justifyContent: "center" }}><Feather name="database" size={28} color="#2563EB" /></View>
+          <Text style={{ color: surface.heading, fontSize: 20, fontWeight: "800", marginTop: 20 }}>No saved analyses</Text>
+          <Text style={{ color: surface.body, fontSize: 14, lineHeight: 21, textAlign: "center", maxWidth: 400, marginTop: 8 }}>Your completed fingerprint analyses will appear here, ready for review.</Text>
+          <Pressable onPress={() => navigation.navigate("Main", { screen: "Scanner" })} style={({ pressed }: any) => ({ backgroundColor: "#2563EB", borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, marginTop: 22, opacity: pressed ? 0.86 : 1 })}><Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "800" }}>Create a new scan</Text></Pressable>
+        </View>
+        : <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+          {history.map((item: any) => <View key={item.id} style={{ width: cardWidth, minWidth: isCompact ? undefined : 280, backgroundColor: surface.surface, borderWidth: 1, borderColor: surface.border, borderRadius: Design.radius.lg, overflow: "hidden" }}>
+            <Pressable onPress={() => navigation.navigate("ScanDetail", { scan: item })} style={({ hovered, pressed }: any) => ({ opacity: pressed ? 0.9 : 1 })}>
+              <View style={{ height: 156, backgroundColor: isDark ? "#162338" : "#EEF4FF", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                {item.imageUrl ? <Image source={{ uri: item.imageUrl }} resizeMode="cover" style={{ width: "100%", height: "100%" }} /> : <><View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: isDark ? "#22314A" : "#DCEBFF", alignItems: "center", justifyContent: "center" }}><Feather name="aperture" size={24} color="#2563EB" /></View><Text style={{ color: surface.subdued, fontSize: 12, marginTop: 10 }}>Fingerprint image unavailable</Text></>}
               </View>
-            ))}
-          </View>
-        )}
+              <View style={{ padding: 18 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}><View><Text style={{ color: surface.subdued, fontSize: 11, fontWeight: "800", letterSpacing: 0.7, textTransform: "uppercase" }}>Blood group estimate</Text><Text style={{ color: surface.heading, fontSize: 36, lineHeight: 42, fontWeight: "800", letterSpacing: -1, marginTop: 3 }}>{item.bloodGroup || "—"}</Text></View><View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: isDark ? "#172A4D" : "#E8F0FE", alignItems: "center", justifyContent: "center" }}><Feather name="arrow-up-right" size={16} color="#2563EB" /></View></View>
+                <View style={{ backgroundColor: surface.surfaceMuted, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginTop: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text style={{ color: surface.body, fontSize: 12 }}>Model confidence</Text><Text style={{ color: surface.heading, fontSize: 12, fontWeight: "800" }}>{item.confidence || "Not recorded"}</Text></View>
+                <View style={{ flexDirection: "row", marginTop: 14 }}><Feather name="calendar" size={13} color={surface.subdued} /><Text style={{ color: surface.subdued, fontSize: 12, marginLeft: 6 }}>{formatDate(item.createdAt)}</Text><Text style={{ color: surface.subdued, fontSize: 12, marginLeft: 6 }}>· {formatTime(item.createdAt)}</Text></View>
+              </View>
+            </Pressable>
+            <View style={{ paddingHorizontal: 18, paddingBottom: 16 }}><Pressable onPress={() => handleDelete(item.id)} style={({ pressed }: any) => ({ borderWidth: 1, borderColor: isDark ? "#5D2831" : "#FECACA", borderRadius: 10, paddingVertical: 10, flexDirection: "row", alignItems: "center", justifyContent: "center", opacity: pressed ? 0.75 : 1 })}><Feather name="trash-2" size={14} color="#DC2626" /><Text style={{ color: "#DC2626", fontSize: 12, fontWeight: "800", marginLeft: 7 }}>Delete record</Text></Pressable></View>
+          </View>)}
+        </View>}
       </View>
-      </ScrollView>
-    </View>
-  );
+    </ScrollView>
+  </View>;
 }

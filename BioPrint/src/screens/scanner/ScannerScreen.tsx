@@ -12,6 +12,7 @@ import {
   Animated,
   Image,
   Alert,
+  ScrollView,
 } from "react-native";
 
 import * as ImagePicker from "expo-image-picker";
@@ -141,11 +142,19 @@ export default function ScannerScreen({
       style={{
         flex: 1,
         backgroundColor: theme.background,
-        paddingHorizontal: 24,
-        justifyContent: "center",
       }}
     >
       <AmbientBackground />
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingHorizontal: 24,
+          paddingTop: 56,
+          paddingBottom: 115,
+        }}
+      >
 
       {/* TITLE */}
 
@@ -356,6 +365,7 @@ export default function ScannerScreen({
         </LinearGradient>
 
       </TouchableOpacity>
+      </ScrollView>
 
     </View>
 

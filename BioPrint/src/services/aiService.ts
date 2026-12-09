@@ -5,15 +5,13 @@ import { Platform } from "react-native";
 // 🌐 PRODUCTION: Replace this with your deployed Render/Railway/etc URL
 // after you deploy BioPrint-AI backend to the cloud.
 // Leave empty to auto-detect local dev server IP.
-// ──────────────────────────────────────────────────────────────────────────────
-const CLOUD_AI_URL = "https://bioprint-yvo3.onrender.com"; // e.g. "https://bioprint-ai.onrender.com"
+const CLOUD_AI_URL = "https://bioprint-yvo3.onrender.com";
 
 // Determine the development machine IP address dynamically (works for both iOS and Android)
 const getDevServerIP = () => {
   if (Platform.OS === "web") {
     return "localhost";
   }
-  // hostUri looks like "192.168.1.5:8081" — only available in Expo dev mode
   const hostUri = Constants.expoConfig?.hostUri || (Constants.manifest as any)?.debuggerHost;
   const host = hostUri?.split(":")[0];
   if (host) {
@@ -22,11 +20,10 @@ const getDevServerIP = () => {
   return Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1";
 };
 
-// If a cloud URL is set → use it (works on any network, any device).
-// Otherwise → fall back to local dev server IP (same WiFi only).
-const AI_SERVER_URL = CLOUD_AI_URL
-  ? `${CLOUD_AI_URL}/predict`
-  : `http://${getDevServerIP()}:8000/predict`;
+// Priority: Use Cloud backend by default (Render), fallback to local server
+const CLOUD_PREDICT_URL = `${CLOUD_AI_URL}/predict`;
+const LOCAL_PREDICT_URL = `http://${getDevServerIP()}:8000/predict`;
+const AI_SERVER_URL = CLOUD_PREDICT_URL;
 
 export const predictBloodGroup = async (
   imageUri: string,
@@ -55,13 +52,27 @@ export const predictBloodGroup = async (
 
     console.log(`[aiService] Sending POST request to ${AI_SERVER_URL}...`);
 
-    const response = await fetch(
-      AI_SERVER_URL,
-      {
+    let response: any = null;
+    // Always prioritize local backend on Web and local dev (fast & updated with fixes)
+    const primaryUrl = Platform.OS === "web" ? LOCAL_PREDICT_URL : (CLOUD_PREDICT_URL || LOCAL_PREDICT_URL);
+    const secondaryUrl = Platform.OS === "web" ? CLOUD_PREDICT_URL : LOCAL_PREDICT_URL;
+
+    try {
+      response = await fetch(primaryUrl, {
         method: "POST",
         body: formData,
+      });
+    } catch (primaryErr) {
+      console.warn(`[aiService] Primary fetch to ${primaryUrl} failed, failing over to secondary:`, primaryErr);
+      try {
+        response = await fetch(secondaryUrl, {
+          method: "POST",
+          body: formData,
+        });
+      } catch (secondaryErr) {
+        throw new Error("Could not reach AI server. Both primary and backup backends are unavailable.");
       }
-    );
+    }
 
     console.log(`[aiService] Received response | Status: ${response.status} (${response.statusText})`);
 

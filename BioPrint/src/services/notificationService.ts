@@ -1,17 +1,53 @@
-import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { triggerInAppNotification } from "../context/NotificationContext";
 
-// Configure default notification handling behavior
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+type NotificationsModule = typeof import("expo-notifications");
+let cachedNotifications: NotificationsModule | null | undefined;
+let handlerConfigured = false;
+
+/**
+ * Lazily loads expo-notifications only when supported.
+ * Skips Android in Expo Go (SDK 53+ removed Android remote notifications from Expo Go).
+ */
+const getNotificationsModule = (): NotificationsModule | null => {
+  if (cachedNotifications !== undefined) return cachedNotifications;
+  if (Platform.OS === "web") {
+    cachedNotifications = null;
+    return null;
+  }
+
+  const isExpoGo =
+    Constants.executionEnvironment === "storeClient" ||
+    Constants.appOwnership === "expo";
+
+  if (Platform.OS === "android" && isExpoGo) {
+    cachedNotifications = null;
+    return null;
+  }
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require("expo-notifications") as NotificationsModule;
+    if (!handlerConfigured && mod?.setNotificationHandler) {
+      mod.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowAlert: true,
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+          shouldShowBanner: true,
+          shouldShowList: true,
+        }),
+      });
+      handlerConfigured = true;
+    }
+    cachedNotifications = mod;
+    return mod;
+  } catch {
+    cachedNotifications = null;
+    return null;
+  }
+};
 
 /**
  * Requests permissions for push/local notifications
@@ -27,6 +63,9 @@ export const requestNotificationPermissions = async (): Promise<boolean> => {
     }
     return false;
   }
+
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return false;
 
   try {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
@@ -64,6 +103,9 @@ export const sendScanCompleteNotification = async (
   bloodGroup: string,
   confidence?: number | string
 ) => {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return false;
+
   try {
     const numConfidence =
       typeof confidence === "string" ? parseFloat(confidence) : confidence;
@@ -96,6 +138,9 @@ export const sendScanCompleteNotification = async (
     }
 
     // Trigger Mobile system notification
+    const Notifications = getNotificationsModule();
+    if (!Notifications) return;
+
     const hasPermission = await requestNotificationPermissions();
     if (!hasPermission) return;
 
@@ -117,6 +162,9 @@ export const sendScanCompleteNotification = async (
  * Sends a test notification to verify functionality
  */
 export const sendTestNotification = async (): Promise<boolean> => {
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return false;
+
   try {
     const title = "BioPrint AI Notifications Active 🔔";
     const body = "You will receive alerts when your fingerprint scan predictions are ready.";
@@ -138,16 +186,19 @@ export const sendTestNotification = async (): Promise<boolean> => {
       return true;
     }
 
-    const hasPermission = await requestNotificationPermissions();
-    if (hasPermission) {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title,
-          body,
-          sound: true,
-        },
-        trigger: null,
-      });
+    const Notifications = getNotificationsModule();
+    if (Notifications) {
+      const hasPermission = await requestNotificationPermissions();
+      if (hasPermission) {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title,
+            body,
+            sound: true,
+          },
+          trigger: null,
+        });
+      }
     }
 
     return true;

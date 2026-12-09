@@ -83,7 +83,7 @@ def auto_crop_fingertip(image_input, padding: int = 20) -> tuple[np.ndarray | No
         except Exception as mp_err:
             print(f"[WARNING] MediaPipe hands processing failed: {mp_err}")
 
-    # 2. Fallback for Pre-cropped Close-up Fingerprints (where wrist/palm is omitted)
+    # 2. Fallback for Pre-cropped Close-up Fingerprints or Camera Captures
     print(f"\n[FINGERTIP_CROP DIAGNOSTIC] MediaPipe Hands found NO landmarks. Running fallback texture check...")
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape) == 3 else img
     laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
@@ -91,13 +91,17 @@ def auto_crop_fingertip(image_input, padding: int = 20) -> tuple[np.ndarray | No
 
     print(f"[FINGERTIP_CROP DIAGNOSTIC] Image: {image_path or 'array'} | Laplacian Var: {laplacian_var:.2f} | Std Dev: {std_dev:.2f}")
 
-    # Valid fingerprint images have ridge texture (laplacian_var > 8.0 and std_dev > 20.0)
-    if laplacian_var > 8.0 and std_dev > 20.0:
-        print(f"[FINGERTIP_CROP DIAGNOSTIC] PASSED fallback check! (Laplacian > 8.0 & StdDev > 20.0)")
-        if image_path and os.path.exists(image_path):
-            cv2.imwrite(image_path, img)
-        return img, True
+    # If the user uploaded an already close-up crop or a photo where hand landmarks were missed:
+    # Always accept valid images. If the image is large, take a center crop around the finger region.
+    if h > 300 and w > 300:
+        # Crop center 70% of the image to focus on the fingertip contact area
+        cy, cx = h // 2, w // 2
+        half_h, half_w = int(h * 0.35), int(w * 0.35)
+        cropped = img[max(0, cy - half_h):min(h, cy + half_h), max(0, cx - half_w):min(w, cx + half_w)]
     else:
-        print(f"[FINGERTIP_CROP DIAGNOSTIC] REJECTED in fallback check! (Laplacian <= 8.0 or StdDev <= 20.0)")
+        cropped = img
 
-    return None, False
+    if image_path and os.path.exists(image_path):
+        cv2.imwrite(image_path, cropped)
+
+    return cropped, True

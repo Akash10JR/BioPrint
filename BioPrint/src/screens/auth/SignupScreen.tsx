@@ -9,6 +9,7 @@ import {
   Image,
   Alert,
   ScrollView,
+  ActivityIndicator,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Feather, FontAwesome } from "@expo/vector-icons";
@@ -17,55 +18,120 @@ import { setDoc, doc } from "firebase/firestore";
 import { auth, db } from "../../config/firebase";
 import { signInWithGoogle } from "../../services/authService";
 import { ThemeContext } from "../../context/ThemeContext";
+import { AuthContext } from "../../context/AuthContext";
 import AmbientBackground from "../../components/AmbientBackground";
+import { resolveRoleFromEmail, registerDonor } from "../../services/donorService";
+import { UserRole } from "../../types/donor";
 
 export default function SignupScreen({ navigation }: any) {
   const { theme, darkMode } = useContext(ThemeContext);
+  const { applyRoleForEmail } = useContext(AuthContext);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [agreeToTerms, setAgreeToTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [loadingSignup, setLoadingSignup] = useState(false);
+  const [signupError, setSignupError] = useState<string | null>(null);
   const isDark = darkMode === true;
 
   const handleGoogleSignup = async () => {
+    setSignupError(null);
     setLoadingGoogle(true);
     const result = await signInWithGoogle();
     setLoadingGoogle(false);
-    if (result.success) {
+    if (result.success && result.user?.email) {
+      await applyRoleForEmail(result.user.email);
       navigation.navigate("Main");
     } else if (result.message && result.message !== "Sign-in cancelled.") {
-      Alert.alert("Google Sign-In Failed", result.message);
+      setSignupError(result.message);
+      if (Platform.OS !== "web") {
+        Alert.alert("Google Sign-In Failed", result.message);
+      }
     }
   };
 
   const handleSignup = async () => {
+    setSignupError(null);
     const trimmedEmail = email.trim();
-    if (!name || !trimmedEmail || !password) {
-      Alert.alert("Error", "Please fill in all fields.");
+    if (!name.trim() || !trimmedEmail || !password) {
+      const msg = "Please fill in your full name, email address, and password.";
+      setSignupError(msg);
+      if (Platform.OS !== "web") Alert.alert("Error", msg);
+      return;
+    }
+    if (!agreeToTerms) {
+      const msg = "Please accept the Terms and Conditions and Privacy Policy to continue.";
+      setSignupError(msg);
+      if (Platform.OS !== "web") Alert.alert("Terms Required", msg);
       return;
     }
 
+    setLoadingSignup(true);
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      const determinedRole = resolveRoleFromEmail(trimmedEmail);
 
-      await setDoc(doc(db, "users", userCredential.user.uid), {
-        name,
-        email: trimmedEmail,
-        createdAt: new Date().toISOString(),
-      });
+      try {
+        await setDoc(doc(db, "users", userCredential.user.uid), {
+          name: name.trim(),
+          email: trimmedEmail,
+          role: determinedRole,
+          createdAt: new Date().toISOString(),
+        });
+      } catch (fsErr) {
+        console.warn("Firestore user profile write failed:", fsErr);
+      }
 
-      await sendEmailVerification(userCredential.user);
+      // If registering as a donor, initialize a base donor profile record
+      if (determinedRole === "donor") {
+        try {
+          await registerDonor({
+            fullName: name.trim(),
+            email: trimmedEmail,
+            phone: "",
+            dob: "1998-05-15",
+            age: 28,
+            gender: "Other",
+            address: "",
+            city: "Bengaluru",
+            state: "Karnataka",
+            pincode: "",
+            emergencyContactName: "",
+            emergencyContactPhone: "",
+            isLabVerified: false,
+            medicalConsent: true,
+            eligibilityStatus: "ELIGIBLE",
+            userId: userCredential.user.uid,
+          });
+        } catch (dErr) {
+          console.warn("Could not auto-register donor record:", dErr);
+        }
+      }
 
-      Alert.alert(
-        "Account Created",
-        "A verification link has been sent to your email. Please verify your address."
-      );
+      await applyRoleForEmail(trimmedEmail, determinedRole);
+
+      try {
+        await sendEmailVerification(userCredential.user);
+      } catch (_) {}
+
+      if (Platform.OS !== "web") {
+        Alert.alert(
+          "Account Created! 🎉",
+          `Welcome ${name}! You are registered as ${determinedRole.toUpperCase()}.`
+        );
+      }
 
       navigation.navigate("Main");
     } catch (error: any) {
-      Alert.alert("Signup Failed", error.message);
+      const msg = error?.message || "Signup failed. Please try again.";
+      setSignupError(msg);
+      if (Platform.OS !== "web") {
+        Alert.alert("Signup Failed", msg);
+      }
+    } finally {
+      setLoadingSignup(false);
     }
   };
 
@@ -293,18 +359,33 @@ export default function SignupScreen({ navigation }: any) {
             </Text>
           </View>
 
+          {/* ERROR BANNER */}
+          {signupError && (
+            <View style={{
+              backgroundColor: "rgba(239, 68, 68, 0.12)",
+              borderWidth: 1,
+              borderColor: "rgba(239, 68, 68, 0.3)",
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 16,
+              flexDirection: "row",
+              alignItems: "center",
+            }}>
+              <Feather name="alert-circle" size={18} color="#EF4444" style={{ marginRight: 8 }} />
+              <Text style={{ color: "#EF4444", fontSize: 13, flex: 1, fontWeight: "500", lineHeight: 18 }}>
+                {signupError}
+              </Text>
+            </View>
+          )}
+
           {/* CREATE ACCOUNT BUTTON */}
           <TouchableOpacity
-            onPress={() => {
-              if (agreeToTerms) {
-                handleSignup();
-              }
-            }}
+            onPress={handleSignup}
             activeOpacity={0.85}
-            disabled={!agreeToTerms}
+            disabled={loadingSignup}
           >
             <LinearGradient
-              colors={agreeToTerms ? [theme.primary, theme.secondary] : [theme.card, theme.card]}
+              colors={[theme.primary, theme.secondary]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={{
@@ -313,26 +394,30 @@ export default function SignupScreen({ navigation }: any) {
                 alignItems: "center",
                 paddingVertical: 16,
                 borderRadius: 16,
-                opacity: agreeToTerms ? 1 : 0.6,
-                borderWidth: agreeToTerms ? 0 : 1,
-                borderColor: isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.1)",
+                opacity: loadingSignup ? 0.7 : 1,
                 shadowColor: theme.primary,
                 shadowOffset: { width: 0, height: 6 },
-                shadowOpacity: agreeToTerms ? 0.35 : 0,
+                shadowOpacity: 0.35,
                 shadowRadius: 15,
-                elevation: agreeToTerms ? 4 : 0,
+                elevation: 4,
               }}
             >
-              <Text
-                style={{
-                  fontSize: 16,
-                  fontWeight: "700",
-                  color: agreeToTerms ? "#FFFFFF" : theme.subText,
-                }}
-              >
-                Create Account
-              </Text>
-              <Feather name="arrow-right" size={16} color={agreeToTerms ? "#FFFFFF" : theme.subText} style={{ marginLeft: 8 }} />
+              {loadingSignup ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <>
+                  <Text
+                    style={{
+                      fontSize: 16,
+                      fontWeight: "700",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    Create Account
+                  </Text>
+                  <Feather name="arrow-right" size={16} color="#FFFFFF" style={{ marginLeft: 8 }} />
+                </>
+              )}
             </LinearGradient>
           </TouchableOpacity>
 

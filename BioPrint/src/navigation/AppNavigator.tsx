@@ -21,6 +21,7 @@ import CameraScreen from "../screens/scanner/CameraScreen";
 import StaticInfoScreen from "../screens/settings/StaticInfoScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen";
 import ScanLoadingScreen from "../screens/scanner/ScanLoadingScreen";
+import BDMSScreen from "../screens/donor/BDMSScreen";
 
 const Stack =
   createNativeStackNavigator();
@@ -74,6 +75,9 @@ export default function AppNavigator() {
       />
       
       <Stack.Screen name="Profile" component={ProfileScreen} options={{ headerShown: false }} />
+
+      <Stack.Screen name="BDMS" component={BDMSScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="DonorHub" component={BDMSScreen} options={{ headerShown: false }} />
 
       <Stack.Screen name="HowToUse" component={StaticInfoScreen} options={{ headerShown: false }} />
       <Stack.Screen name="FAQ" component={StaticInfoScreen} options={{ headerShown: false }} />

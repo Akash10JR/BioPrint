@@ -11,3 +11,15 @@ BioPrint-AI/uploads/
 BioPrint-AI/colab_upload/
 BioPrint-AI/models/*.keras
 BioPrint-AI/models/*.h5
+
+# Secrets, environment & local scratch files
+.env
+.env.*
+!.env.example
+*.env
+*.jks
+*.keystore
+*.p12
+*.pem
+*serviceAccount*.json
+BioPrint-AI/scratch_*.py

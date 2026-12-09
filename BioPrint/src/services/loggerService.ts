@@ -21,7 +21,7 @@ export const sendClientLog = async (logData: any) => {
       },
       body: JSON.stringify(logData),
     });
-  } catch (err) {
-    console.log("Failed to send client log to server:", err);
+  } catch {
+    // Dev log server is optional; ignore when offline/not running
   }
 };

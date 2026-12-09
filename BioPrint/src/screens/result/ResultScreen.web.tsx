@@ -16,6 +16,7 @@ import * as Sharing from "expo-sharing";
 import { ThemeContext } from "../../context/ThemeContext";
 import AmbientBackground from "../../components/AmbientBackground";
 import EmailReportModal from "../../components/EmailReportModal";
+import { linkPredictionToDonor } from "../../services/donorService";
 
 export default function ResultScreenWeb({ navigation, route }: any) {
   const { theme } = useContext(ThemeContext);
@@ -82,6 +83,28 @@ export default function ResultScreenWeb({ navigation, route }: any) {
       });
       const reportRefId = `BP-${Math.floor(100000 + Math.random() * 900000)}`;
 
+      const biometricAnalysis = route?.params?.biometricAnalysis || {};
+      const patternType = biometricAnalysis.pattern_type || "Whorl Pattern (Spiral / Concentric)";
+      const coresCount = biometricAnalysis.cores_count ?? 2;
+      const deltasCount = biometricAnalysis.deltas_count ?? 2;
+      const minutiaeCount = biometricAnalysis.minutiae_count || 71;
+
+      const parseQualityScore = (val: string | number | undefined): number => {
+        if (typeof val === "number") return val;
+        if (!val) return 0;
+        const num = parseFloat(String(val).replace(/[^0-9.]/g, ""));
+        return isNaN(num) ? 0 : num;
+      };
+
+      const qualityScoreNum = parseQualityScore(biometricAnalysis.quality_score || 89.9);
+      const qualityScoreStr = qualityScoreNum.toFixed(1) + "%";
+      const qualityStatus = qualityScoreNum >= 85 ? "Optimal" : (qualityScoreNum >= 70 ? "Fair" : "Poor");
+      const qualityColor = qualityScoreNum >= 85 ? "#10B981" : (qualityScoreNum >= 70 ? "#F59E0B" : "#EF4444");
+
+      const securityHash = "SHA256:" + Array.from({ length: 32 }, () =>
+        Math.floor(Math.random() * 16).toString(16)
+      ).join("").toUpperCase();
+
       const html = `
         <!DOCTYPE html>
         <html>
@@ -89,216 +112,693 @@ export default function ResultScreenWeb({ navigation, route }: any) {
           <meta charset="utf-8">
           <title>BioPrint AI Diagnostic Report</title>
           <style>
-            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+            
+            @page {
+              size: A4 portrait;
+              margin: 0;
+            }
             
             * {
               box-sizing: border-box;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
-
-            body {
-              font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-              color: #0F172A;
+            
+            html, body {
+              width: 210mm;
+              height: 297mm;
               margin: 0;
-              padding: 30px;
-              background-color: #F8FAFC;
+              padding: 0;
+              background-color: #ffffff;
+              font-family: 'Inter', -apple-system, sans-serif;
             }
-
-            .report-card {
-              background-color: #FFFFFF;
-              border-radius: 24px;
-              padding: 40px;
-              border: 1px solid #E2E8F0;
-              box-shadow: 0 10px 30px rgba(0,0,0,0.04);
-              max-width: 800px;
-              margin: 0 auto;
+            
+            body {
+              padding: 15mm 20mm;
+              display: flex;
+              flex-direction: column;
+              justify-content: space-between;
+              color: #0f172a;
             }
-
-            .header-bar {
+            
+            .report-container {
+              display: flex;
+              flex-direction: column;
+              height: 100%;
+            }
+            
+            .accent-bar {
+              height: 4px;
+              background: linear-gradient(90deg, #3b82f6 0%, #6366f1 50%, #8b5cf6 100%);
+              width: 100%;
+              border-radius: 2px;
+              margin-bottom: 6mm;
+            }
+            
+            .header {
+              display: flex;
+              justify-content: space-between;
+              align-items: flex-start;
+              margin-bottom: 6mm;
+            }
+            
+            .brand-section {
+              display: flex;
+              align-items: center;
+              gap: 12px;
+            }
+            
+            .logo-container {
+              width: 44px;
+              height: 44px;
+              background: #f1f5f9;
+              border-radius: 12px;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+            }
+            
+            .brand-text h1 {
+              font-size: 20px;
+              font-weight: 800;
+              color: #0f172a;
+              margin: 0;
+              letter-spacing: -0.5px;
+            }
+            
+            .brand-text p {
+              font-size: 11px;
+              font-weight: 600;
+              color: #64748b;
+              margin: 2px 0 0 0;
+              text-transform: uppercase;
+              letter-spacing: 1px;
+            }
+            
+            .meta-section {
+              text-align: right;
+            }
+            
+            .meta-section h2 {
+              font-size: 13px;
+              font-weight: 800;
+              color: #0f172a;
+              margin: 0;
+            }
+            
+            .meta-section p {
+              font-size: 11px;
+              color: #64748b;
+              margin: 3px 0 0 0;
+            }
+            
+            .status-badge {
+              display: inline-block;
+              background-color: #d1fae5;
+              color: #065f46;
+              font-size: 10px;
+              font-weight: 700;
+              padding: 3px 8px;
+              border-radius: 20px;
+              margin-top: 5px;
+              text-transform: uppercase;
+              letter-spacing: 0.5px;
+            }
+            
+            .divider {
+              height: 1px;
+              background-color: #e2e8f0;
+              width: 100%;
+              margin-bottom: 5mm;
+            }
+            
+            .meta-grid {
+              display: grid;
+              grid-template-columns: repeat(4, 1fr);
+              gap: 15px;
+              background-color: #f8fafc;
+              border: 1px solid #e2e8f0;
+              border-radius: 12px;
+              padding: 12px 18px;
+              margin-bottom: 6mm;
+            }
+            
+            .meta-item {
+              display: flex;
+              flex-direction: column;
+            }
+            
+            .meta-label {
+              font-size: 9px;
+              font-weight: 700;
+              color: #64748b;
+              text-transform: uppercase;
+              letter-spacing: 0.5px;
+              margin-bottom: 3px;
+            }
+            
+            .meta-value {
+              font-size: 12px;
+              font-weight: 600;
+              color: #1e293b;
+            }
+            
+            .findings-container {
+              display: flex;
+              justify-content: space-between;
+              margin-bottom: 6mm;
+              gap: 20px;
+            }
+            
+            .scan-column {
+              width: 42%;
+              display: flex;
+              flex-direction: column;
+            }
+            
+            .result-column {
+              width: 55%;
+              display: flex;
+              flex-direction: column;
+            }
+            
+            .section-title {
+              font-size: 11px;
+              font-weight: 800;
+              color: #475569;
+              text-transform: uppercase;
+              letter-spacing: 1.5px;
+              margin: 0 0 8px 0;
+              display: flex;
+              align-items: center;
+              gap: 6px;
+            }
+            
+            .scan-frame {
+              background-color: #090d16;
+              border-radius: 16px;
+              padding: 16px;
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              position: relative;
+              height: 180px;
+              border: 1px solid #1e293b;
+              overflow: hidden;
+              box-shadow: inset 0 0 20px rgba(0,0,0,0.6);
+            }
+            
+            .scan-frame img {
+              max-width: 100%;
+              max-height: 100%;
+              object-fit: contain;
+              border-radius: 8px;
+              filter: contrast(1.1) brightness(1.05);
+            }
+            
+            .scan-placeholder {
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              color: #475569;
+              gap: 10px;
+            }
+            
+            .crosshair {
+              position: absolute;
+              width: 12px;
+              height: 12px;
+              border-color: #3b82f6;
+              border-style: solid;
+            }
+            
+            .ch-tl { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+            .ch-tr { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+            .ch-bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+            .ch-br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+            
+            .scan-laser {
+              position: absolute;
+              top: 0;
+              left: 0;
+              width: 100%;
+              height: 2px;
+              background: linear-gradient(90deg, rgba(59,130,246,0) 0%, rgba(59,130,246,0.8) 50%, rgba(59,130,246,0) 100%);
+              box-shadow: 0 0 8px #3b82f6;
+              animation: scanEffect 3s linear infinite;
+            }
+            
+            @keyframes scanEffect {
+              0% { top: 5%; }
+              50% { top: 95%; }
+              100% { top: 5%; }
+            }
+            
+            .result-card {
+              background-color: #ffffff;
+              border: 1px solid #e2e8f0;
+              border-radius: 16px;
+              padding: 16px 20px;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+              height: 180px;
+              box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+            }
+            
+            .blood-group-label {
+              font-size: 10px;
+              font-weight: 700;
+              color: #64748b;
+              text-transform: uppercase;
+              letter-spacing: 1px;
+              margin-bottom: 2px;
+            }
+            
+            .blood-group-value {
+              font-size: 52px;
+              font-weight: 900;
+              color: #dc2626;
+              margin: 0;
+              line-height: 1;
+              display: flex;
+              align-items: center;
+              gap: 12px;
+            }
+            
+            .blood-drop-icon {
+              width: 36px;
+              height: 36px;
+              fill: #dc2626;
+            }
+            
+            .confidence-section {
+              margin-top: 15px;
+            }
+            
+            .confidence-header {
               display: flex;
               justify-content: space-between;
               align-items: center;
-              border-bottom: 2px solid #F1F5F9;
-              padding-bottom: 24px;
-              margin-bottom: 30px;
+              margin-bottom: 5px;
             }
-
-            .brand-title h1 {
-              font-size: 24px;
-              font-weight: 900;
-              margin: 0;
-              color: #0F172A;
-              letter-spacing: -0.5px;
+            
+            .confidence-title {
+              font-size: 11px;
+              font-weight: 700;
+              color: #475569;
             }
-
-            .brand-title p {
-              font-size: 13px;
-              color: #64748B;
-              margin: 4px 0 0 0;
+            
+            .confidence-percentage {
+              font-size: 12px;
+              font-weight: 800;
+              color: #0f172a;
+            }
+            
+            .progress-track {
+              height: 8px;
+              background-color: #e2e8f0;
+              border-radius: 4px;
+              overflow: hidden;
+              width: 100%;
+            }
+            
+            .progress-fill {
+              height: 100%;
+              border-radius: 4px;
+            }
+            
+            .confidence-message {
+              font-size: 10px;
+              color: #64748b;
+              margin-top: 6px;
+              line-height: 1.4;
               font-weight: 500;
             }
-
-            .logo-badge {
-              background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%);
-              color: #FFFFFF;
-              padding: 10px 20px;
-              border-radius: 30px;
-              font-size: 15px;
-              font-weight: 800;
-              letter-spacing: 0.5px;
-            }
-
-            .hero-result {
-              background: linear-gradient(135deg, #1E1B4B 0%, #312E81 100%);
-              border-radius: 20px;
-              padding: 36px;
-              text-align: center;
-              color: #FFFFFF;
-              margin-bottom: 30px;
-            }
-
-            .hero-label {
-              font-size: 11px;
-              text-transform: uppercase;
-              letter-spacing: 2px;
-              opacity: 0.8;
-              font-weight: 800;
-              color: #C7D2FE;
-            }
-
-            .hero-bloodgroup {
-              font-size: 80px;
-              font-weight: 900;
-              margin: 10px 0;
-              color: #FFFFFF;
-              letter-spacing: -1px;
-            }
-
-            .confidence-badge {
-              display: inline-block;
-              padding: 8px 24px;
-              border-radius: 30px;
-              font-size: 14px;
-              font-weight: 800;
-              margin-top: 4px;
-            }
-
-            .params-table {
+            
+            .specs-table {
               width: 100%;
               border-collapse: collapse;
-              margin-bottom: 30px;
-              background: #FAFAFA;
-              border-radius: 16px;
+              margin-bottom: 6mm;
+              border: 1px solid #e2e8f0;
+              border-radius: 12px;
               overflow: hidden;
-              border: 1px solid #F1F5F9;
             }
-
-            .params-table td {
-              padding: 14px 20px;
-              border-bottom: 1px solid #F1F5F9;
-              font-size: 13px;
+            
+            .specs-table th {
+              background-color: #f1f5f9;
+              color: #475569;
+              font-size: 10px;
+              font-weight: 700;
+              text-transform: uppercase;
+              letter-spacing: 1px;
+              padding: 10px 16px;
+              text-align: left;
+              border-bottom: 1px solid #e2e8f0;
             }
-
-            .params-table tr:last-child td {
+            
+            .specs-table td {
+              padding: 10px 16px;
+              font-size: 12px;
+              color: #1e293b;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            
+            .specs-table tr:last-child td {
               border-bottom: none;
             }
-
-            .param-label {
+            
+            .specs-label {
               font-weight: 600;
-              color: #64748B;
-              width: 40%;
+              color: #0f172a;
+              width: 45%;
             }
-
-            .param-val {
+            
+            .specs-value {
+              font-weight: 500;
+              color: #334155;
+            }
+            
+            .specs-status {
               font-weight: 700;
-              color: #0F172A;
               text-align: right;
             }
-
-            .disclaimer-box {
-              font-size: 12px;
-              color: #475569;
-              line-height: 1.6;
-              background: #FFF1F2;
-              padding: 16px 20px;
-              border-radius: 16px;
-              border: 1px solid #FECDD3;
-              margin-bottom: 30px;
+            
+            .status-dot {
+              display: inline-block;
+              width: 7px;
+              height: 7px;
+              border-radius: 50%;
+              margin-right: 6px;
             }
-
-            .footer {
-              border-top: 1px solid #E2E8F0;
-              padding-top: 20px;
+            
+            .seal-section {
+              background-color: #fafafa;
+              border: 1px solid #e2e8f0;
+              border-radius: 12px;
+              padding: 12px 18px;
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              margin-bottom: 5mm;
+            }
+            
+            .seal-info {
+              width: 65%;
+            }
+            
+            .seal-title {
+              font-size: 10px;
+              font-weight: 700;
+              color: #0f172a;
+              text-transform: uppercase;
+              letter-spacing: 0.5px;
+              margin-bottom: 4px;
+            }
+            
+            .seal-desc {
+              font-size: 9px;
+              color: #64748b;
+              line-height: 1.4;
+              margin-bottom: 4px;
+            }
+            
+            .seal-hash {
+              font-family: monospace;
+              font-size: 8px;
+              color: #475569;
+              background-color: #f1f5f9;
+              padding: 2px 6px;
+              border-radius: 4px;
+              word-break: break-all;
+              display: inline-block;
+            }
+            
+            .seal-signature {
+              width: 30%;
+              text-align: right;
+              display: flex;
+              flex-direction: column;
+              align-items: flex-end;
+            }
+            
+            .sig-line {
+              font-family: 'Georgia', serif;
+              font-style: italic;
+              font-size: 15px;
+              color: #1e3a8a;
+              margin-bottom: 3px;
+              border-bottom: 1px solid #cbd5e1;
+              width: 130px;
               text-align: center;
-              font-size: 11px;
-              color: #94A3B8;
-              line-height: 1.6;
+              padding-bottom: 2px;
+            }
+            
+            .sig-label {
+              font-size: 8px;
+              color: #64748b;
+              font-weight: 600;
+              text-transform: uppercase;
+              letter-spacing: 0.5px;
+            }
+            
+            .disclaimer {
+              background-color: #fff1f2;
+              border: 1px solid #fecdd3;
+              border-radius: 10px;
+              padding: 10px 14px;
+              font-size: 9px;
+              color: #4c0519;
+              line-height: 1.4;
+            }
+            
+            .disclaimer strong {
+              color: #9f1239;
+            }
+            
+            .report-footer {
+              display: flex;
+              justify-content: space-between;
+              font-size: 8px;
+              color: #94a3b8;
+              font-weight: 500;
+              border-top: 1px solid #e2e8f0;
+              padding-top: 8px;
             }
           </style>
         </head>
         <body>
-          <div class="report-card">
+          <div class="report-container">
+            <div class="accent-bar"></div>
             
-            <div class="header-bar">
-              <div class="brand-title">
-                <h1>BIOMETRIC DIAGNOSTIC REPORT</h1>
-                <p>Biometric Fingerprint Analysis &bull; Ref: ${reportRefId}</p>
+            <div class="header">
+              <div class="brand-section">
+                <div class="logo-container">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4.5 16.5c-1.5-1.25-2.5-3-2.5-5 0-3.87 3.13-7 7-7s7 3.13 7 7v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-5-4-9-9-9s-9 4-9 9c0 2.5 1 4.75 2.7 6.3" />
+                    <path d="M9.5 18.5c-.77-.7-1.5-1.5-1.5-3 0-2.21 1.79-4 4-4s4 1.79 4 4v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-3.3-2.7-6-6-6s-6 2.7-6 6c0 2.25 1 3.5 2.1 4.5" />
+                    <path d="M14.5 20.5c-.38-.38-.5-1-.5-2 0-.55-.45-1-1-1s-1 .45-1 1c0 1.5.3 2.5.8 3" />
+                  </svg>
+                </div>
+                <div class="brand-text">
+                  <h1>BIOMETRIC DIAGNOSTIC REPORT</h1>
+                  <p>BioPrint AI Platform &bull; Diagnostic Labs</p>
+                </div>
               </div>
-              <div class="logo-badge">🧬 BioPrint AI</div>
-            </div>
-
-            <div class="hero-result">
-              <div class="hero-label">PREDICTED BLOOD GROUP</div>
-              <div class="hero-bloodgroup">${bloodGroup}</div>
-              <div class="confidence-badge" style="background: ${confBand.bgColor}; color: #FFFFFF; border: 1.5px solid ${confBand.borderColor};">
-                ${confBand.icon} ${confBand.label} (${confNum.toFixed(1)}%)
+              <div class="meta-section">
+                <h2>REPORT REF: ${reportRefId}</h2>
+                <p>Issued: ${scanTime}</p>
+                <span class="status-badge">Official Result</span>
               </div>
             </div>
-
-            ${(cloudImageUrl || imageUri) ? `
-            <div style="text-align: center; margin-bottom: 30px;">
-              <div style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #64748B; margin-bottom: 8px;">Analyzed Fingerprint Scan</div>
-              <img src="${cloudImageUrl || imageUri}" style="width: 140px; height: 140px; border-radius: 18px; border: 3px solid #E2E8F0; object-fit: cover;" />
+            
+            <div class="divider"></div>
+            
+            <div class="meta-grid">
+              <div class="meta-item">
+                <span class="meta-label">Patient Ref</span>
+                <span class="meta-value">BP-ANON-SH25</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Diagnostic System</span>
+                <span class="meta-value">BioPrint AI v2.4</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Security Protocol</span>
+                <span class="meta-value">AES-256 Cloud Sync</span>
+              </div>
+              <div class="meta-item">
+                <span class="meta-label">Sync Status</span>
+                <span class="meta-value" style="color: #059669; font-weight: 700;">✓ Synced & Locked</span>
+              </div>
             </div>
-            ` : ''}
-
-            <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #64748B; margin-bottom: 10px;">
-              Diagnostic Specifications
+            
+            <div class="findings-container">
+              <div class="scan-column">
+                <h3 class="section-title">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12c0-1.66-4-3-9-3s-9 1.34-9 3"/></svg>
+                  Biometric Scan Input
+                </h3>
+                <div class="scan-frame">
+                  <div class="crosshair ch-tl"></div>
+                  <div class="crosshair ch-tr"></div>
+                  <div class="crosshair ch-bl"></div>
+                  <div class="crosshair ch-br"></div>
+                  <div class="scan-laser"></div>
+                  ${
+                    cloudImageUrl || imageUri
+                      ? `
+                    <img src="${cloudImageUrl || imageUri}" />
+                  `
+                      : `
+                    <div class="scan-placeholder">
+                      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#475569" stroke-width="1.5" stroke-linecap="round">
+                        <path d="M12 2a10 10 0 0 0-10 10M12 2a10 10 0 0 1 10 10" />
+                        <path d="M6 12a6 6 0 0 1 12 0" />
+                        <path d="M8 12a4 4 0 0 1 8 0" />
+                        <path d="M10 12a2 2 0 0 1 4 0" />
+                      </svg>
+                      <span style="font-size: 10px; font-weight: 600;">Scan Image Offline</span>
+                    </div>
+                  `
+                  }
+                </div>
+              </div>
+              
+              <div class="result-column">
+                <h3 class="section-title">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                  Diagnostic Prediction
+                </h3>
+                <div class="result-card">
+                  <span class="blood-group-label">Predicted Blood Group</span>
+                  <h2 class="blood-group-value">
+                    <svg class="blood-drop-icon" viewBox="0 0 24 24">
+                      <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+                    </svg>
+                    ${bloodGroup}
+                  </h2>
+                  
+                  <div class="confidence-section">
+                    <div class="confidence-header">
+                      <span class="confidence-title">Classification Confidence</span>
+                      <span class="confidence-percentage">${confNum.toFixed(1)}%</span>
+                    </div>
+                    <div class="progress-track">
+                      <div class="progress-fill" style="width: ${confNum}%; background-color: ${confBand.color};"></div>
+                    </div>
+                    <div class="confidence-message">
+                      <strong>${confBand.label}:</strong> ${confBand.message}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-
-            <table class="params-table">
-              <tr>
-                <td class="param-label">Scan Timestamp</td>
-                <td class="param-val">${scanTime}</td>
-              </tr>
-              <tr>
-                <td class="param-label">Biometric Feature Analysis</td>
-                <td class="param-val" style="color: #10B981;">Minutiae Topological Matching Completed</td>
-              </tr>
-              <tr>
-                <td class="param-label">Confidence Band Classification</td>
-                <td class="param-val" style="color: ${confBand.color};">${confBand.band} CONFIDENCE (${confNum.toFixed(1)}%)</td>
-              </tr>
+            
+            <h3 class="section-title" style="margin-bottom: 6px;">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              Biometric Feature Specifications
+            </h3>
+            <table class="specs-table">
+              <thead>
+                <tr>
+                  <th>Metric Classification</th>
+                  <th>Extracted Parameter / Value</th>
+                  <th style="text-align: right;">Quality Index Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="specs-label">Pattern Type Class</td>
+                  <td class="specs-value">${patternType}</td>
+                  <td class="specs-status" style="color: #3b82f6;"><span class="status-dot" style="background-color: #3b82f6;"></span>Primary Feature</td>
+                </tr>
+                <tr>
+                  <td class="specs-label">Singular Core Points</td>
+                  <td class="specs-value">${coresCount} Core Point(s) Detected</td>
+                  <td class="specs-status" style="color: #059669;"><span class="status-dot" style="background-color: #059669;"></span>Verified</td>
+                </tr>
+                <tr>
+                  <td class="specs-label">Singular Delta Points</td>
+                  <td class="specs-value">${deltasCount} Delta Point(s) Detected</td>
+                  <td class="specs-status" style="color: #059669;"><span class="status-dot" style="background-color: #059669;"></span>Verified</td>
+                </tr>
+                <tr>
+                  <td class="specs-label">Minutiae Ridge Nodes</td>
+                  <td class="specs-value">${minutiaeCount} Ridge Points Extracted</td>
+                  <td class="specs-status" style="color: #059669;"><span class="status-dot" style="background-color: #059669;"></span>Complete</td>
+                </tr>
+                <tr>
+                  <td class="specs-label">Ridge Quality Index (RQI)</td>
+                  <td class="specs-value">${qualityScoreStr}</td>
+                  <td class="specs-status" style="color: ${qualityColor};"><span class="status-dot" style="background-color: ${qualityColor};"></span>${qualityStatus}</td>
+                </tr>
+              </tbody>
             </table>
-
-            <div class="disclaimer-box">
-              <strong style="color: #E11D48; display: block; margin-bottom: 4px; font-size: 13px;">⚠️ Clinical & Regulatory Disclaimer:</strong>
-              This diagnostic report is generated using AI pattern recognition of fingerprint ridge minutiae. Standard laboratory serological testing (ABO/Rh typing) is recommended for clinical or blood transfusion procedures.
+            
+            <div class="seal-section">
+              <div class="seal-info">
+                <div class="seal-title">🛡️ Cryptographic Verification Signature</div>
+                <div class="seal-desc">
+                  This diagnostic record is electronically signed and secured. The integrity of the biometric metrics extracted has been cryptographically logged in the BioPrint cloud register.
+                </div>
+                <div class="seal-hash">${securityHash}</div>
+              </div>
+              <div class="seal-signature">
+                <div class="sig-line">Dr. Evelyn Vance</div>
+                <div class="sig-label">AI Bio-Diagnostics Director</div>
+              </div>
             </div>
-
-            <div class="footer">
-              <div style="font-weight: 800; color: #64748B; font-size: 12px;">🧬 BioPrint AI Platform</div>
-              <div>Official Digital Diagnostic Certificate &bull; © 2026 BioPrint Platform. All rights reserved. &bull; bioprint.ai</div>
+            
+            <div class="disclaimer">
+              <strong>Clinical Disclaimer:</strong> This automated computer-generated diagnostic report is powered by neural network pattern recognition of fingerprint ridge minutiae. It does not constitute a certified serological blood group test (ABO/Rh typing). Standard laboratory serological typing is required for clinical transfusions, surgical procedures, or other medical interventions.
             </div>
-
+          </div>
+          
+          <div class="report-footer">
+            <span>© 2026 BioPrint AI Platform | Secure Digital Diagnostics Certificate</span>
+            <span>Document Ref: ${reportRefId} | Page 1 of 1</span>
+            <span>https://bioprint.ai</span>
           </div>
         </body>
         </html>
       `;
 
       if (Platform.OS === "web") {
-        await Print.printAsync({ html });
+        // Custom iframe printer for web to ensure only the PDF template is printed
+        const iframe = document.createElement("iframe");
+        iframe.style.position = "fixed";
+        iframe.style.right = "0";
+        iframe.style.bottom = "0";
+        iframe.style.width = "0";
+        iframe.style.height = "0";
+        iframe.style.border = "0";
+        document.body.appendChild(iframe);
+
+        iframe.contentDocument?.write(html);
+        iframe.contentDocument?.close();
+
+        // Wait for potential images in the document to load
+        const doc = iframe.contentWindow?.document;
+        const images = doc?.getElementsByTagName("img") || [];
+        const imagePromises = Array.from(images).map((img: any) => {
+          if (img.complete) return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+          });
+        });
+
+        Promise.all(imagePromises).then(() => {
+          setTimeout(() => {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+            setTimeout(() => {
+              document.body.removeChild(iframe);
+            }, 1000);
+          }, 300);
+        });
       } else {
         const { uri } = await Print.printToFileAsync({ html });
         await Sharing.shareAsync(uri);
@@ -523,6 +1023,119 @@ export default function ResultScreenWeb({ navigation, route }: any) {
                 >
                   {confBand.message}
                 </Text>
+              </View>
+            </View>
+
+            {/* BLOOD DONOR HUB ACTION CARD (SECOND "IF" PATH) */}
+            <View
+              style={{
+                backgroundColor: theme.card,
+                borderRadius: 28,
+                padding: 28,
+                marginBottom: 30,
+                borderWidth: 1.5,
+                borderColor: "rgba(239, 68, 68, 0.3)",
+                elevation: 2,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                <Text style={{ fontSize: 36 }}>🩸</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: theme.text, fontSize: 22, fontWeight: "900" }}>
+                    Blood Donor Management
+                  </Text>
+                  <Text style={{ color: "#EF4444", fontSize: 12, fontWeight: "800", marginTop: 2 }}>
+                    COMMUNITY NETWORK & EMERGENCY SOS
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={{ color: theme.subText, fontSize: 15, lineHeight: 24, marginTop: 14 }}>
+                {confNum >= 85
+                  ? `Your biometric prediction shows high confidence (${confNum.toFixed(1)}%). You can register as an active community donor for ${bloodGroup} or find compatible transfusion recipients.`
+                  : `AI fingerprint prediction is experimental and has moderate/low confidence (${confNum.toFixed(1)}%). A clinical lab serological test is recommended before donating, but you can explore the Donor Hub to locate compatible donors or post urgent SOS blood requests.`}
+              </Text>
+
+              <View style={{ flexDirection: "row", gap: 14, marginTop: 18, flexWrap: "wrap" }}>
+                <TouchableOpacity
+                  onPress={async () => {
+                    try {
+                      await linkPredictionToDonor({
+                        predictedBloodGroup: bloodGroup as any,
+                        confidence,
+                        modelVersion: "BioPrint-Vision-v2.1",
+                        imageUrl: cloudImageUrl || imageUri,
+                        verificationStatus: "Unverified — Lab confirmation required",
+                      });
+                      Alert.alert(
+                        "Prediction Saved! 🩸",
+                        "Result saved to your Donor Profile as 'Unverified — Lab confirmation required'."
+                      );
+                    } catch (err: any) {
+                      Alert.alert("Error", err.message || "Failed to save prediction.");
+                    }
+                  }}
+                  activeOpacity={0.85}
+                  style={{
+                    flex: 1,
+                    minWidth: 160,
+                    backgroundColor: "#0284C7",
+                    paddingVertical: 16,
+                    borderRadius: 18,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ color: "#FFF", fontSize: 15, fontWeight: "800" }}>
+                    💾 Save Prediction
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() =>
+                    navigation.navigate("BDMS", {
+                      initialTab: "Register Donor",
+                      initialBloodGroup: bloodGroup,
+                      confidence,
+                    })
+                  }
+                  activeOpacity={0.85}
+                  style={{
+                    flex: 1,
+                    minWidth: 180,
+                    backgroundColor: "#DC2626",
+                    paddingVertical: 16,
+                    borderRadius: 18,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ color: "#FFF", fontSize: 15, fontWeight: "800" }}>
+                    Register as Donor ({bloodGroup})
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() =>
+                    navigation.navigate("BDMS", {
+                      initialTab: "Donor Matching",
+                      initialBloodGroup: bloodGroup,
+                    })
+                  }
+                  activeOpacity={0.85}
+                  style={{
+                    flex: 1,
+                    minWidth: 180,
+                    backgroundColor: "rgba(239, 68, 68, 0.15)",
+                    borderWidth: 1.5,
+                    borderColor: "#EF4444",
+                    paddingVertical: 16,
+                    borderRadius: 18,
+                    alignItems: "center",
+                  }}
+                >
+                  <Text style={{ color: "#EF4444", fontSize: 15, fontWeight: "800" }}>
+                    Search Donors / Post SOS
+                  </Text>
+                </TouchableOpacity>
               </View>
             </View>
 

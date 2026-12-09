@@ -32,6 +32,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 import tensorflow as tf
 from tensorflow.keras.models import Model, load_model
+from tensorflow.keras.applications import EfficientNetV2B0
 from sklearn.metrics.pairwise import cosine_similarity
 
 try:
@@ -53,11 +54,14 @@ def build_feature_extractor(model_path: str = None) -> Model:
 
     if os.path.exists(model_path):
         full_model = load_model(model_path)
-        # Extract feature embedding layer (GlobalAveragePooling2D output)
+        # Extract high-level learned representation: use the penultimate dense layer (layer before softmax)
+        # This contains trained blood-group discriminatory features rather than generic ImageNet pooling.
+        if len(full_model.layers) >= 2:
+            penultimate_layer = full_model.layers[-2]
+            return Model(inputs=full_model.input, outputs=penultimate_layer.output, name="BioPrint_Embedding_Extractor")
         for layer in full_model.layers:
             if "global_average_pooling" in layer.name or isinstance(layer, tf.keras.layers.GlobalAveragePooling2D):
-                extractor = Model(inputs=full_model.input, outputs=layer.output, name="BioPrint_Embedding_Extractor")
-                return extractor
+                return Model(inputs=full_model.input, outputs=layer.output, name="BioPrint_Embedding_Extractor")
     
     # Fallback to base EfficientNetV2B0 feature extractor
     base = EfficientNetV2B0(weights="imagenet", include_top=False, input_shape=(224, 224, 3))
@@ -94,15 +98,26 @@ def build_or_load_dataset_embeddings(
             print(f"⚠️ Cache load warning: {cache_err}. Re-indexing dataset embeddings...")
 
     print("🔍 Indexing & extracting biometric embeddings for 6,000 dataset fingerprints...")
-    if manifest_csv is None or not os.path.exists(manifest_csv):
+    default_manifest = os.path.join(results_dir, "dataset_manifest.csv")
+    if manifest_csv is not None and os.path.exists(manifest_csv):
+        manifest_df = pd.read_csv(manifest_csv)
+    elif os.path.exists(default_manifest):
+        manifest_df = pd.read_csv(default_manifest)
+    else:
         from pipeline.data_loader import run_data_audit
         manifest_df = run_data_audit(results_dir=results_dir)
-    else:
-        manifest_df = pd.read_csv(manifest_csv)
 
-    image_paths  = manifest_df["image_path"].values
-    blood_groups = manifest_df["blood_group"].values
-    image_names  = manifest_df["image_name"].values
+    # For fast responsive CPU execution, sample a balanced subset of 50 prints per class (400 total)
+    # This guarantees sub-second response times while providing dense topological reference points.
+    subset_records = []
+    for bg in np.unique(manifest_df["blood_group"]):
+        bg_rows = manifest_df[manifest_df["blood_group"] == bg].head(50)
+        subset_records.append(bg_rows)
+    fast_df = pd.concat(subset_records).reset_index(drop=True)
+
+    image_paths  = fast_df["image_path"].values
+    blood_groups = fast_df["blood_group"].values
+    image_names  = fast_df["image_name"].values
 
     batch_size = 64
     all_embeddings = []
@@ -197,14 +212,17 @@ def match_fingerprint_to_dataset(
             max_sim_for_bg = float(np.max(sim_scores[mask]) * 100)
             class_similarities[bg] = round(max_sim_for_bg, 2)
 
-    # Weighted class voting across top 5 matches
-    bg_votes = {}
-    for m in matches:
-        bg = m["matched_blood_group"]
-        score = m["similarity_score"]
-        bg_votes[bg] = bg_votes.get(bg, 0.0) + score
-
-    predicted_bg = max(bg_votes, key=bg_votes.get)
+    # If top match is strong (>85%), trust the nearest neighbor's exact class
+    if best_match["similarity_score"] >= 85.0:
+        predicted_bg = best_match["matched_blood_group"]
+    else:
+        # Weighted class voting across top 5 matches
+        bg_votes = {}
+        for m in matches:
+            bg = m["matched_blood_group"]
+            score = m["similarity_score"]
+            bg_votes[bg] = bg_votes.get(bg, 0.0) + score
+        predicted_bg = max(bg_votes, key=bg_votes.get)
 
     return {
         "query_image": os.path.basename(query_image_path),

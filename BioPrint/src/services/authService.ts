@@ -7,6 +7,7 @@ import {
   signOut,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
 } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { Platform } from "react-native";
@@ -155,11 +156,28 @@ export const logoutUser = async () => {
 
 export const signInWithGoogle = async () => {
   try {
+    if (Platform.OS !== "web" || typeof signInWithPopup !== "function") {
+      return {
+        success: false,
+        message: "Google Sign-In popup is only supported on web. Please use email and password on mobile.",
+      };
+    }
+
     const provider = new GoogleAuthProvider();
     provider.addScope("email");
     provider.addScope("profile");
+    provider.setCustomParameters({ prompt: "select_account" });
 
-    const userCredential = await signInWithPopup(auth, provider);
+    let userCredential;
+    try {
+      userCredential = await signInWithPopup(auth, provider);
+    } catch (popupErr: any) {
+      if (popupErr?.code === "auth/popup-blocked") {
+        await signInWithRedirect(auth, provider);
+        return { success: false, message: "Redirecting to Google Sign-In..." };
+      }
+      throw popupErr;
+    }
     const user = userCredential.user;
 
     if (user) {

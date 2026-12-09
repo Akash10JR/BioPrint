@@ -153,8 +153,10 @@ export default function HomeScreen({ navigation }: any) {
         setLatestResult("N/A");
         setLatestConfidence("N/A");
       }
-    } catch (error) {
-      console.log("Home data loading failed:", error);
+    } catch (error: any) {
+      if (error?.code !== "permission-denied") {
+        console.log("Home data loading failed:", error);
+      }
     } finally {
       setLoading(false);
     }
@@ -469,6 +471,51 @@ export default function HomeScreen({ navigation }: any) {
             </View>
 
             <Text style={{ fontSize: 24, color: textColor }}>›</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate("Main", {
+                screen: "Donor Hub",
+              })
+            }
+            activeOpacity={0.8}
+            style={{
+              backgroundColor: cardColor,
+              borderRadius: 30,
+              padding: 24,
+              flexDirection: "row",
+              alignItems: "center",
+              elevation: 4,
+              borderWidth: 1.5,
+              borderColor: "rgba(220, 38, 38, 0.3)",
+            }}
+          >
+            <Text style={{ fontSize: 34, marginRight: 18 }}>🩸</Text>
+
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  color: "#DC2626",
+                  fontSize: 18,
+                  fontWeight: "bold",
+                }}
+              >
+                Blood Donor Hub
+              </Text>
+
+              <Text
+                style={{
+                  color: subTextColor,
+                  marginTop: 6,
+                  lineHeight: 22,
+                }}
+              >
+                Register donors, check inventory, and view emergency requests.
+              </Text>
+            </View>
+
+            <Text style={{ fontSize: 24, color: "#DC2626" }}>›</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

@@ -42,12 +42,16 @@ def check_image_quality(image_path: str) -> dict:
 
 def preprocess_image(image_path: str) -> np.ndarray:
     """
-    Advanced Denoising & Enhancement Pipeline:
+    Fingerprint Preprocessing Pipeline — matched exactly to training pipeline in train_model.py:
     1. Grayscale conversion
-    2. Fast Non-Local Means Denoising (removes camera sensor noise)
-    3. CLAHE Local Adaptive Contrast Enhancement
-    4. Unsharp Masking (sharpens blurred ridge boundaries)
-    5. Resize & Normalize
+    2. CLAHE (clipLimit=2.0, tileGridSize=8x8) — same as training
+    3. GaussianBlur (3, 3) — same denoiser as training
+    4. Expand to 3-channel RGB
+    5. Resize to (224, 224) & Normalize to [0, 1]
+
+    NOTE: clipLimit=2.0 and GaussianBlur must stay in sync with the CLAHE
+    preprocessing function in training/train_model.py (clahe_preprocess).
+    Using different parameters at inference vs training degrades accuracy.
     """
     img = cv2.imread(image_path)
     if img is None:
@@ -59,24 +63,20 @@ def preprocess_image(image_path: str) -> np.ndarray:
     else:
         gray = img
 
-    # 2. Fast Non-Local Means Denoising for camera noise
-    denoised = cv2.fastNlMeansDenoising(gray, h=7, templateWindowSize=7, searchWindowSize=21)
+    # 2. CLAHE — clipLimit=2.0 matches training (train_model.py clahe_preprocess)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    enhanced = clahe.apply(gray)
 
-    # 3. CLAHE (Adaptive Local Contrast Equalization)
-    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-    enhanced = clahe.apply(denoised)
+    # 3. Gaussian denoising — matches training pipeline (GaussianBlur 3x3)
+    denoised = cv2.GaussianBlur(enhanced, (3, 3), 0)
 
-    # 4. Unsharp Masking (Sharpens blurred ridge lines)
-    gaussian = cv2.GaussianBlur(enhanced, (0, 0), 2.0)
-    sharpened = cv2.addWeighted(enhanced, 1.5, gaussian, -0.5, 0)
+    # 4. Expand to 3-channel RGB for EfficientNet backbones
+    rgb = cv2.cvtColor(denoised, cv2.COLOR_GRAY2RGB)
 
-    # 5. Expand to 3-channel RGB for EfficientNet backbones
-    rgb = cv2.cvtColor(sharpened, cv2.COLOR_GRAY2RGB)
-
-    # 6. Resize to input dimensions (224, 224)
+    # 5. Resize to input dimensions (224, 224)
     resized = cv2.resize(rgb, (IMG_SIZE, IMG_SIZE), interpolation=cv2.INTER_AREA)
 
-    # 7. Normalize pixel values to [0, 1]
+    # 6. Normalize pixel values to [0, 1]
     normalized = (resized / 255.0).astype(np.float32)
 
     return normalized

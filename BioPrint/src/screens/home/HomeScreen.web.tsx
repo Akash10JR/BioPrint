@@ -276,6 +276,36 @@ export default function HomeScreenWeb({ navigation }: any) {
               <TouchableOpacity
                 onPress={() =>
                   navigation.navigate("Main", {
+                    screen: "Donor Hub",
+                  })
+                }
+                activeOpacity={0.85}
+                style={{
+                  backgroundColor: cardColor,
+                  borderRadius: 26,
+                  padding: 30,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  elevation: 2,
+                  borderWidth: 1.5,
+                  borderColor: "rgba(220, 38, 38, 0.3)",
+                }}
+              >
+                <Text style={{ fontSize: 48, marginRight: 24 }}>🩸</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: "#DC2626", fontSize: 22, fontWeight: "900" }}>
+                    Blood Donor Management Hub
+                  </Text>
+                  <Text style={{ color: subTextColor, marginTop: 8, fontSize: 16, lineHeight: 24 }}>
+                    Register donors, track cold storage inventory, verify eligibility, and manage hospital emergency SOS.
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 28, color: "#DC2626" }}>›</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() =>
+                  navigation.navigate("Main", {
                     screen: "History",
                   })
                 }

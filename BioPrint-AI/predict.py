@@ -47,6 +47,7 @@ from pipeline.fingerprint_matcher import (
     match_fingerprint_to_dataset
 )
 
+# Class mapping MUST match Keras flow_from_directory alphabetical folder sorting order ('+' is ASCII 43, '-' is ASCII 45):
 CLASS_NAMES = ["A+", "A-", "AB+", "AB-", "B+", "B-", "O+", "O-"]
 MODEL_PATH = os.path.join(BASE_DIR, "models", "blood_group_model.keras")
 
@@ -195,15 +196,20 @@ def main():
     match_score = match_result["match_similarity"]
 
     # Final Combined Prediction
-    final_blood_group = matched_bg if match_score > 60.0 else model_predicted_bg
+    # Threshold raised from 60.0 → 80.0: at 60% cosine similarity against 6,000
+    # images almost every query exceeds it, making the matcher always override the
+    # neural network even on poor matches. 80% ensures only genuinely strong
+    # biometric matches take precedence over the classifier.
+    MATCH_THRESHOLD = 80.0
+    final_blood_group = matched_bg if match_score > MATCH_THRESHOLD else model_predicted_bg
     final_confidence = max(model_conf, match_score)
 
     probabilities = {
         CLASS_NAMES[i]: round(float(raw_preds[0][i]) * 100, 2)
         for i in range(len(CLASS_NAMES))
     }
-    # Boost matched class in display probability if match is strong
-    if match_score > 60.0:
+    # Boost matched class in display probability only on strong matches
+    if match_score > MATCH_THRESHOLD:
         probabilities[matched_bg] = max(probabilities.get(matched_bg, 0.0), round(match_score, 2))
 
     print("\n" + "=" * 60)
