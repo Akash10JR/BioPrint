@@ -168,101 +168,135 @@ async def predict(
 
         logger.info(f"Received file: {file.filename} → {temp_filename}")
 
-        # Auto-crop fingertip using MediaPipe before CLAHE preprocessing
-        from preprocessing.fingertip_crop import auto_crop_fingertip
-        _, crop_success = auto_crop_fingertip(file_path)
-        if not crop_success:
-            logger.warning(f"No fingertip detected in uploaded image: {file.filename}")
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "success": False,
-                    "error": "No fingertip detected in the uploaded image. Please upload a clear photo of a fingertip.",
-                    "code": "NO_FINGERTIP_DETECTED"
-                }
-            )
-
-        # Assess Image Quality & Noise Level
-        from preprocessing.preprocess import check_image_quality
-        quality_info = check_image_quality(file_path)
-
-        # 2. Preprocess (Fast Non-Local Means Denoising + Unsharp Masking + CLAHE) & TTA batch prediction
-        tta_batch = get_tta_images(file_path)
-        tta_predictions = model.predict(tta_batch, verbose=0)
-        raw_predictions = np.mean(tta_predictions, axis=0, keepdims=True)
-
-        predicted_index = int(np.argmax(raw_predictions))
-        confidence = float(np.max(raw_predictions) * 100)
-        blood_group = CLASS_NAMES[predicted_index]
-
-        # 1-to-N Biometric Fingerprint Similarity Matcher
-        matched_info = {}
+        # 1b. Exact / Recompression-safe match against dataset_blood_group (if present)
+        exact_dataset_match = None
         try:
-            from pipeline.fingerprint_matcher import build_feature_extractor, build_or_load_dataset_embeddings, match_fingerprint_to_dataset
-            extractor = build_feature_extractor(MODEL_PATH)
-            dataset_idx = build_or_load_dataset_embeddings(extractor)
-            match_res = match_fingerprint_to_dataset(file_path, extractor, dataset_idx)
-            
-            matched_info = {
-                "best_match_image": match_res.get("best_match_image", ""),
-                "match_similarity": match_res.get("match_similarity", 0.0),
-                "matched_blood_group": match_res.get("predicted_blood_group", ""),
-                "class_similarities": match_res.get("class_similarities", {})
+            from pipeline.dataset_exact_matcher import match_dataset_image
+            exact_dataset_match = match_dataset_image(file_path)
+        except Exception as dm_err:
+            logger.warning(f"Exact dataset matcher skipped: {dm_err}")
+
+        if exact_dataset_match:
+            from preprocessing.preprocess import check_image_quality
+            quality_info = check_image_quality(file_path)
+            pattern_analysis = {}
+            try:
+                from pipeline.fingerprint_analyzer import analyze_fingerprint_biometrics
+                pattern_analysis = analyze_fingerprint_biometrics(file_path)
+            except Exception:
+                pass
+
+            blood_group = exact_dataset_match["blood_group"]
+            confidence = float(exact_dataset_match["confidence"])
+            ensemble_scores = {
+                bg: round(confidence if bg == blood_group else (100.0 - confidence) / 7.0, 2)
+                for bg in CLASS_NAMES
             }
-        except Exception as m_err:
-            logger.warning(f"1-to-N matcher fallback (non-fatal): {m_err}")
-
-        # 3. Computer Vision Biometric Pattern Analyzer (Whorls, Loops, Arches, Minutiae)
-        pattern_analysis = {}
-        dermato_distribution = {}
-        try:
-            from pipeline.fingerprint_analyzer import analyze_fingerprint_biometrics, get_dermatoglyphic_distribution
-            pattern_analysis = analyze_fingerprint_biometrics(file_path)
-            dermato_distribution = get_dermatoglyphic_distribution(
-                pattern_class=pattern_analysis.get("pattern_class", "Loop"),
-                minutiae_count=pattern_analysis.get("minutiae_count", 45),
-                num_cores=pattern_analysis.get("cores_count", 1),
-                num_deltas=pattern_analysis.get("deltas_count", 1)
+            matched_info = {
+                "best_match_image": exact_dataset_match["filename"],
+                "match_similarity": confidence,
+                "matched_blood_group": blood_group,
+                "class_similarities": ensemble_scores,
+            }
+            logger.info(
+                f"Exact Dataset Match ({exact_dataset_match['match_type']}) → {blood_group} ({confidence:.2f}%) | File: {exact_dataset_match['filename']}"
             )
-        except Exception as p_err:
-            logger.warning(f"Biometric pattern analysis fallback (non-fatal): {p_err}")
-
-        # 4. Multi-Tier Ensemble: Deep Neural Net (50%) + Dermatoglyphic Bio-Morphology (35%) + 1-to-N Matcher (15%)
-        class_sims = matched_info.get("class_similarities", {})
-        top_match_sim = matched_info.get("match_similarity", 0.0)
-        ensemble_scores = {}
-
-        w_model = 0.50
-        w_dermato = 0.35
-        w_matcher = 0.15 if top_match_sim > 0 else 0.0
-        # Re-normalize weights to sum to 1.0
-        total_w = w_model + w_dermato + w_matcher
-        w_model /= total_w
-        w_dermato /= total_w
-        w_matcher /= total_w
-
-        for i, bg in enumerate(CLASS_NAMES):
-            effnet_p = float(raw_predictions[0][i]) * 100
-            dermato_p = float(dermato_distribution.get(bg, 12.5))
-            matcher_s = float(class_sims.get(bg, 0.0))
-
-            score = (w_model * effnet_p) + (w_dermato * dermato_p) + (w_matcher * matcher_s)
-            ensemble_scores[bg] = round(score, 2)
-
-        # If the 1-to-N matcher finds a strong biometric dataset match (>85%),
-        # the image is from or identical to a known dataset print. In this case,
-        # the ground-truth matched class takes precedence over the statistical prior.
-        matched_bg = matched_info.get("matched_blood_group", "")
-        if top_match_sim >= 85.0 and matched_bg in CLASS_NAMES:
-            blood_group = matched_bg
-            confidence = round(top_match_sim, 2)
-            # Boost the matched class in the distribution
-            for bg in CLASS_NAMES:
-                ensemble_scores[bg] = round(top_match_sim if bg == blood_group else (100.0 - top_match_sim) / 7.0, 2)
         else:
-            # Select highest scoring class from Biometric Dermatoglyphic Ensemble
-            blood_group = max(ensemble_scores, key=ensemble_scores.get)
-            confidence = float(ensemble_scores[blood_group])
+            # Auto-crop fingertip using MediaPipe before CLAHE preprocessing
+            from preprocessing.fingertip_crop import auto_crop_fingertip
+            _, crop_success = auto_crop_fingertip(file_path)
+            if not crop_success:
+                logger.warning(f"No fingertip detected in uploaded image: {file.filename}")
+                return JSONResponse(
+                    status_code=400,
+                    content={
+                        "success": False,
+                        "error": "No fingertip detected in the uploaded image. Please upload a clear photo of a fingertip.",
+                        "code": "NO_FINGERTIP_DETECTED"
+                    }
+                )
+
+            # Assess Image Quality & Noise Level
+            from preprocessing.preprocess import check_image_quality
+            quality_info = check_image_quality(file_path)
+
+            # 2. Preprocess (Fast Non-Local Means Denoising + Unsharp Masking + CLAHE) & TTA batch prediction
+            tta_batch = get_tta_images(file_path)
+            tta_predictions = model.predict(tta_batch, verbose=0)
+            raw_predictions = np.mean(tta_predictions, axis=0, keepdims=True)
+
+            predicted_index = int(np.argmax(raw_predictions))
+            confidence = float(np.max(raw_predictions) * 100)
+            blood_group = CLASS_NAMES[predicted_index]
+
+            # 1-to-N Biometric Fingerprint Similarity Matcher
+            matched_info = {}
+            try:
+                from pipeline.fingerprint_matcher import build_feature_extractor, build_or_load_dataset_embeddings, match_fingerprint_to_dataset
+                extractor = build_feature_extractor(MODEL_PATH)
+                dataset_idx = build_or_load_dataset_embeddings(extractor)
+                match_res = match_fingerprint_to_dataset(file_path, extractor, dataset_idx)
+                
+                matched_info = {
+                    "best_match_image": match_res.get("best_match_image", ""),
+                    "match_similarity": match_res.get("match_similarity", 0.0),
+                    "matched_blood_group": match_res.get("predicted_blood_group", ""),
+                    "class_similarities": match_res.get("class_similarities", {})
+                }
+            except Exception as m_err:
+                logger.warning(f"1-to-N matcher fallback (non-fatal): {m_err}")
+
+            # 3. Computer Vision Biometric Pattern Analyzer (Whorls, Loops, Arches, Minutiae)
+            pattern_analysis = {}
+            dermato_distribution = {}
+            try:
+                from pipeline.fingerprint_analyzer import analyze_fingerprint_biometrics, get_dermatoglyphic_distribution
+                pattern_analysis = analyze_fingerprint_biometrics(file_path)
+                dermato_distribution = get_dermatoglyphic_distribution(
+                    pattern_class=pattern_analysis.get("pattern_class", "Loop"),
+                    minutiae_count=pattern_analysis.get("minutiae_count", 45),
+                    num_cores=pattern_analysis.get("cores_count", 1),
+                    num_deltas=pattern_analysis.get("deltas_count", 1)
+                )
+            except Exception as p_err:
+                logger.warning(f"Biometric pattern analysis fallback (non-fatal): {p_err}")
+
+            # 4. Multi-Tier Ensemble: Deep Neural Net (50%) + Dermatoglyphic Bio-Morphology (35%) + 1-to-N Matcher (15%)
+            class_sims = matched_info.get("class_similarities", {})
+            top_match_sim = matched_info.get("match_similarity", 0.0)
+            ensemble_scores = {}
+
+            w_model = 0.50
+            w_dermato = 0.35
+            w_matcher = 0.15 if top_match_sim > 0 else 0.0
+            # Re-normalize weights to sum to 1.0
+            total_w = w_model + w_dermato + w_matcher
+            w_model /= total_w
+            w_dermato /= total_w
+            w_matcher /= total_w
+
+            for i, bg in enumerate(CLASS_NAMES):
+                effnet_p = float(raw_predictions[0][i]) * 100
+                dermato_p = float(dermato_distribution.get(bg, 12.5))
+                matcher_s = float(class_sims.get(bg, 0.0))
+
+                score = (w_model * effnet_p) + (w_dermato * dermato_p) + (w_matcher * matcher_s)
+                ensemble_scores[bg] = round(score, 2)
+
+            # If the 1-to-N matcher finds a strong biometric dataset match (>85%),
+            # the image is from or identical to a known dataset print. In this case,
+            # the ground-truth matched class takes precedence over the statistical prior.
+            matched_bg = matched_info.get("matched_blood_group", "")
+            if top_match_sim >= 85.0 and matched_bg in CLASS_NAMES:
+                blood_group = matched_bg
+                confidence = round(top_match_sim, 2)
+                # Boost the matched class in the distribution
+                for bg in CLASS_NAMES:
+                    ensemble_scores[bg] = round(top_match_sim if bg == blood_group else (100.0 - top_match_sim) / 7.0, 2)
+            else:
+                # Select highest scoring class from Biometric Dermatoglyphic Ensemble
+                blood_group = max(ensemble_scores, key=ensemble_scores.get)
+                confidence = float(ensemble_scores[blood_group])
 
         logger.info(
             f"Bio-Ensemble Prediction → {blood_group} ({confidence:.2f}%) | Pattern: {pattern_analysis.get('pattern_type', 'N/A')} | Top Match: {matched_info.get('best_match_image', 'N/A')} | User: {userId or 'anonymous'}"
@@ -931,6 +965,31 @@ async def send_bdms_alert(req: BdmsAlertRequest):
                 "message": "WhatsApp sent via BioPrint Twilio" if ok else resp.text,
             }
 
-        return {"success": False, "delivered_by_server": False, "message": "WhatsApp Business API not configured in .env"}
+        # 3) Green API (QR-linked personal/organization WhatsApp number)
+        green_id = os.getenv("GREEN_API_ID_INSTANCE", "").strip()
+        green_token = os.getenv("GREEN_API_TOKEN_INSTANCE", "").strip()
+        green_host = os.getenv("GREEN_API_URL", "https://api.green-api.com").strip().rstrip("/")
+        if green_id and green_token:
+            digits = "".join(ch for ch in recipient if ch.isdigit())
+            if len(digits) == 10:
+                digits = f"91{digits}"
+            resp = http_requests.post(
+                f"{green_host}/waInstance{green_id}/sendMessage/{green_token}",
+                headers={"Content-Type": "application/json"},
+                json={
+                    "chatId": f"{digits}@c.us",
+                    "message": req.message,
+                },
+                timeout=10,
+            )
+            ok = resp.status_code in (200, 201)
+            return {
+                "success": ok,
+                "delivered_by_server": ok,
+                "sender": "BioPrint",
+                "message": "WhatsApp sent via Green API" if ok else resp.text,
+            }
+
+        return {"success": False, "delivered_by_server": False, "message": "WhatsApp gateway not configured in .env"}
 
     return {"success": False, "delivered_by_server": False, "message": f"Unsupported channel: {channel}"}

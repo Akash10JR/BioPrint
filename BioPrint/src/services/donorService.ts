@@ -26,6 +26,7 @@ import {
   NotificationItem,
   PredictionRecord,
   RequestAllocation,
+  StockExchangeListing,
 } from "../types/donor";
 
 // Blood compatibility table (Red Cell Transfusion)
@@ -69,6 +70,7 @@ const STORAGE_KEYS = {
   APPOINTMENTS: "@bioprint_appointments",
   NOTIFICATIONS: "@bioprint_notifications",
   PREDICTIONS: "@bioprint_predictions",
+  STOCK_EXCHANGE: "@bioprint_stock_exchange",
 };
 
 // Helper to save to local storage as fallback
@@ -1268,4 +1270,319 @@ export async function seedDemoData(force = false): Promise<void> {
   await saveLocal(STORAGE_KEYS.DONATIONS, mockDonations);
   await saveLocal(STORAGE_KEYS.APPOINTMENTS, mockAppointments);
   await saveLocal(STORAGE_KEYS.NOTIFICATIONS, mockNotifications);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FEATURE HELPERS: QR PASS, SOS COMPATIBLE MATCHING & 7-DAY FORECASTING
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function buildDonorQrPayload(donor: Pick<DonorProfile, "id" | "confirmedBloodGroup" | "predictedBloodGroup" | "isLabVerified">): string {
+  const group = donor.confirmedBloodGroup || donor.predictedBloodGroup || "PENDING";
+  const status = donor.isLabVerified && donor.confirmedBloodGroup ? "VERIFIED" : "UNVERIFIED";
+  return `BIOPRINT-DONOR:${donor.id}:${group}:${status}`;
+}
+
+export function parseDonorQrPayload(rawInput: string): string {
+  const trimmed = (rawInput || "").trim();
+  if (trimmed.toUpperCase().startsWith("BIOPRINT-DONOR:")) {
+    const parts = trimmed.split(":");
+    return (parts[1] || "").trim().toUpperCase();
+  }
+  return trimmed.toUpperCase();
+}
+
+export function findCompatibleSosDonors(
+  requiredGroup: BloodGroup,
+  donors: DonorProfile[],
+  preferredCity?: string
+): DonorProfile[] {
+  const compatibleGroups = CAN_RECEIVE_FROM[requiredGroup] || [requiredGroup];
+  const cityLower = (preferredCity || "").toLowerCase().trim();
+
+  return donors
+    .filter((d) => {
+      if (d.eligibilityStatus !== "ELIGIBLE") return false;
+      const effectiveGroup = d.confirmedBloodGroup || d.predictedBloodGroup;
+      return Boolean(effectiveGroup && compatibleGroups.includes(effectiveGroup));
+    })
+    .sort((a, b) => {
+      // 1. Lab-verified donors first
+      const aVerified = a.confirmedBloodGroup ? 1 : 0;
+      const bVerified = b.confirmedBloodGroup ? 1 : 0;
+      if (aVerified !== bVerified) return bVerified - aVerified;
+
+      // 2. City match next
+      if (cityLower) {
+        const aCity = a.city?.toLowerCase().includes(cityLower) ? 1 : 0;
+        const bCity = b.city?.toLowerCase().includes(cityLower) ? 1 : 0;
+        if (aCity !== bCity) return bCity - aCity;
+      }
+
+      // 3. Exact blood group match before universal donor fallback
+      const aExact = (a.confirmedBloodGroup || a.predictedBloodGroup) === requiredGroup ? 1 : 0;
+      const bExact = (b.confirmedBloodGroup || b.predictedBloodGroup) === requiredGroup ? 1 : 0;
+      return bExact - aExact;
+    });
+}
+
+export interface BloodShortageForecastItem {
+  bloodGroup: BloodGroup;
+  availableUnits: number;
+  expiringIn7Days: number;
+  pendingDemand: number;
+  projectedNet7Days: number;
+  riskLevel: "CRITICAL" | "WARNING" | "STABLE";
+  reason: string;
+}
+
+export function forecastBloodShortages(
+  inventory: BloodInventoryItem[],
+  requests: BloodRequest[],
+  referenceDate: Date = new Date()
+): BloodShortageForecastItem[] {
+  const groups: BloodGroup[] = ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"];
+  const refMs = referenceDate.getTime();
+  const sevenDaysMs = refMs + 7 * 24 * 60 * 60 * 1000;
+
+  return groups.map((bloodGroup) => {
+    const available = inventory.filter(
+      (i) => i.bloodGroup === bloodGroup && i.status === "available"
+    );
+    const availableUnits = available.length;
+
+    const expiringIn7Days = available.filter((i) => {
+      const expMs = new Date(i.expiryDate).getTime();
+      return !Number.isNaN(expMs) && expMs <= sevenDaysMs;
+    }).length;
+
+    const pendingDemand = requests
+      .filter(
+        (r) =>
+          r.requiredBloodGroup === bloodGroup &&
+          (r.status === "pending" || r.status === "approved")
+      )
+      .reduce((sum, r) => sum + (Number(r.unitsRequired) || 0), 0);
+
+    const projectedNet7Days = Math.max(0, availableUnits - expiringIn7Days - pendingDemand);
+
+    let riskLevel: BloodShortageForecastItem["riskLevel"] = "STABLE";
+    let reason = "Supply healthy for next 7 days";
+
+    if (availableUnits === 0 || projectedNet7Days === 0) {
+      riskLevel = "CRITICAL";
+      if (availableUnits === 0) {
+        reason = pendingDemand > 0 ? `0 units in stock · ${pendingDemand} requested` : "0 units available in cold storage";
+      } else {
+        reason = `Projected 0 units (${expiringIn7Days} expiring, ${pendingDemand} requested)`;
+      }
+    } else if (projectedNet7Days <= 2 || expiringIn7Days > 0) {
+      riskLevel = "WARNING";
+      reason =
+        expiringIn7Days > 0
+          ? `${expiringIn7Days} unit(s) expiring within 7 days`
+          : `Low 7-day buffer (${projectedNet7Days} net unit(s))`;
+    }
+
+    return {
+      bloodGroup,
+      availableUnits,
+      expiringIn7Days,
+      pendingDemand,
+      projectedNet7Days,
+      riskLevel,
+      riskLevelOrder: riskLevel === "CRITICAL" ? 0 : riskLevel === "WARNING" ? 1 : 2,
+      reason,
+    } as BloodShortageForecastItem & { riskLevelOrder: number };
+  });
+}
+
+export interface DonorImpactSummary {
+  donationsCount: number;
+  litersDonated: number;
+  livesImpacted: number;
+  badges: string[];
+}
+
+export function computeDonorImpact(
+  donor: Pick<DonorProfile, "totalDonations" | "confirmedBloodGroup" | "predictedBloodGroup">
+): DonorImpactSummary {
+  const donationsCount = Math.max(0, Number(donor.totalDonations) || 0);
+  const litersDonated = Number((donationsCount * 0.45).toFixed(2));
+  const livesImpacted = donationsCount * 3;
+  const badges: string[] = [];
+
+  if (donationsCount >= 1) badges.push("🩸 First Drop");
+  if (donationsCount >= 3) badges.push("❤️ Lifesaver");
+  if (donationsCount >= 5) badges.push("🏆 5 Donations Club");
+
+  const effectiveGroup = donor.confirmedBloodGroup || donor.predictedBloodGroup;
+  if (effectiveGroup && ["O-", "AB-", "B-", "A-"].includes(effectiveGroup)) {
+    badges.push("🌟 Rare Type Hero");
+  }
+
+  return {
+    donationsCount,
+    litersDonated,
+    livesImpacted,
+    badges,
+  };
+}
+
+export interface TraceabilityStage {
+  stage: string;
+  detail: string;
+  timestamp: string;
+  completed: boolean;
+}
+
+export function buildUnitTraceabilityTimeline(
+  unit: BloodInventoryItem,
+  requests: BloodRequest[]
+): TraceabilityStage[] {
+  const matchedReq = requests.find(
+    (r) =>
+      r.allocatedUnitIds?.includes(unit.id) ||
+      (unit.notes && r.requestId && unit.notes.includes(r.requestId))
+  );
+
+  return [
+    {
+      stage: "1. Donor Donation",
+      detail: unit.donorName ? `Collected from ${unit.donorName}` : "Central Blood Drive Collection",
+      timestamp: unit.collectionDate,
+      completed: true,
+    },
+    {
+      stage: "2. Lab Verification",
+      detail: `Serological ABO/Rh Verified: ${unit.bloodGroup} (${unit.componentType}, ${unit.volumeMl || 450} ml)`,
+      timestamp: unit.collectionDate,
+      completed: true,
+    },
+    {
+      stage: "3. Cold Storage Fridge",
+      detail: `Stored at ${unit.storageLocation} · Expires ${unit.expiryDate}`,
+      timestamp: unit.createdAt ? unit.createdAt.split("T")[0] : unit.collectionDate,
+      completed: true,
+    },
+    {
+      stage: "4. Hospital Request Allocation",
+      detail: matchedReq
+        ? `Allocated to ${matchedReq.hospitalName} (${matchedReq.requestId})`
+        : unit.status === "reserved"
+        ? "Reserved for pending hospital cross-match"
+        : "Awaiting hospital requisition match",
+      timestamp: matchedReq?.fulfilledAt ? matchedReq.fulfilledAt.split("T")[0] : "Pending",
+      completed: Boolean(matchedReq) || unit.status === "issued" || unit.status === "reserved",
+    },
+    {
+      stage: "5. Final Release / Issued",
+      detail:
+        unit.status === "issued"
+          ? unit.notes || "Dispatched for patient transfusion"
+          : `Current Unit Status: ${unit.status.toUpperCase()}`,
+      timestamp: unit.status === "issued" ? matchedReq?.fulfilledAt?.split("T")[0] || "Completed" : "In Storage",
+      completed: unit.status === "issued",
+    },
+  ];
+}
+
+export async function getExchangeListings(): Promise<StockExchangeListing[]> {
+  if (canUseFirestore()) {
+    try {
+      const snap = await getDocs(collection(db, "stockExchange"));
+      if (!snap.empty) {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StockExchangeListing));
+        await saveLocal(STORAGE_KEYS.STOCK_EXCHANGE, list);
+        return list;
+      }
+    } catch (err) {
+      warnFirestoreError("Firestore getExchangeListings failed:", err);
+    }
+  }
+
+  const local = await loadLocal<StockExchangeListing>(STORAGE_KEYS.STOCK_EXCHANGE);
+  if (local && local.length > 0) return local;
+
+  // Initial seeded surplus exchange units nearing expiry
+  const seeded: StockExchangeListing[] = [
+    {
+      id: "EXC-201",
+      unitId: "BLD-991-AP",
+      bloodGroup: "A+",
+      componentType: "Packed Red Cells",
+      expiryDate: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+      sourceHospital: "St. Martha's Blood Bank",
+      sourceCity: "Bengaluru",
+      contactPhone: "+91 80 2227 5081",
+      status: "OPEN",
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: "EXC-202",
+      unitId: "BLD-882-OP",
+      bloodGroup: "O+",
+      componentType: "Platelets",
+      expiryDate: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+      sourceHospital: "Manipal Hospital Blood Center",
+      sourceCity: "Bengaluru",
+      contactPhone: "+91 80 2502 4444",
+      status: "OPEN",
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  await saveLocal(STORAGE_KEYS.STOCK_EXCHANGE, seeded);
+  return seeded;
+}
+
+export async function createExchangeListing(
+  data: Omit<StockExchangeListing, "id" | "status" | "createdAt">
+): Promise<StockExchangeListing> {
+  const newItem: StockExchangeListing = {
+    ...data,
+    id: `EXC-${Date.now().toString().slice(-5)}`,
+    status: "OPEN",
+    createdAt: new Date().toISOString(),
+  };
+
+  if (canUseFirestore()) {
+    try {
+      await setDoc(doc(db, "stockExchange", newItem.id), newItem);
+    } catch (err) {
+      warnFirestoreError("Firestore createExchangeListing failed:", err);
+    }
+  }
+
+  const existing = await getExchangeListings();
+  await saveLocal(STORAGE_KEYS.STOCK_EXCHANGE, [newItem, ...existing]);
+  return newItem;
+}
+
+export async function claimExchangeListing(
+  id: string,
+  claimingHospital: string
+): Promise<void> {
+  const updates: Partial<StockExchangeListing> = {
+    status: "CLAIMED",
+    claimedByHospital: claimingHospital,
+    claimedAt: new Date().toISOString(),
+  };
+
+  if (canUseFirestore()) {
+    try {
+      await updateDoc(doc(db, "stockExchange", id), updates);
+    } catch (err) {
+      warnFirestoreError("Firestore claimExchangeListing failed:", err);
+    }
+  }
+
+  const existing = await getExchangeListings();
+  const updated = existing.map((item) => (item.id === id ? { ...item, ...updates } : item));
+  await saveLocal(STORAGE_KEYS.STOCK_EXCHANGE, updated);
+
+  await createNotification({
+    title: "🔄 Cross-Hospital Stock Claimed",
+    message: `${claimingHospital} claimed surplus transfer unit ${id}. Coordinate cold-chain courier dispatch.`,
+    type: "REQUEST_UPDATE",
+    targetRole: "ALL",
+  });
 }

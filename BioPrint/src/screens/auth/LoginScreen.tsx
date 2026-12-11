@@ -32,6 +32,82 @@ import AmbientBackground from "../../components/AmbientBackground";
 import { resolveRoleFromEmail, registerDonor } from "../../services/donorService";
 import { UserRole } from "../../types/donor";
 
+function MotionSpringCard({
+  delay = 0,
+  style,
+  children,
+  onPress,
+}: {
+  delay?: number;
+  style?: any;
+  children: React.ReactNode;
+  onPress?: () => void;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(22)).current;
+  const scale = useRef(new Animated.Value(0.94)).current;
+
+  useEffect(() => {
+    Animated.sequence([
+      Animated.delay(delay),
+      Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 420,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 65,
+          friction: 9,
+          useNativeDriver: true,
+        }),
+        Animated.spring(scale, {
+          toValue: 1,
+          tension: 65,
+          friction: 9,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
+  }, [delay]);
+
+  const springTo = (toScale: number, toY = 0) => {
+    Animated.parallel([
+      Animated.spring(scale, { toValue: toScale, tension: 240, friction: 16, useNativeDriver: true }),
+      Animated.spring(translateY, { toValue: toY, tension: 240, friction: 16, useNativeDriver: true }),
+    ]).start();
+  };
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity,
+          transform: [{ translateY }, { scale }],
+        },
+      ]}
+      {...(Platform.OS === "web"
+        ? ({
+            onMouseEnter: () => springTo(1.025, -4),
+            onMouseLeave: () => springTo(1, 0),
+          } as any)
+        : {})}
+    >
+      <TouchableOpacity
+        activeOpacity={0.95}
+        onPress={onPress}
+        onPressIn={() => springTo(0.96, 1)}
+        onPressOut={() => springTo(1, 0)}
+      >
+        {children}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
 export default function LoginScreen({ navigation }: any) {
   const { theme, darkMode } = useContext(ThemeContext);
   const { applyRoleForEmail, setRole } = useContext(AuthContext);
@@ -56,23 +132,65 @@ export default function LoginScreen({ navigation }: any) {
   // Landing Page Animations
   const heroFade = useRef(new Animated.Value(0)).current;
   const heroSlide = useRef(new Animated.Value(28)).current;
+  const cardFade = useRef(new Animated.Value(0)).current;
+  const cardSlide = useRef(new Animated.Value(32)).current;
+  const sectionFade = useRef(new Animated.Value(0)).current;
+  const sectionSlide = useRef(new Animated.Value(24)).current;
   const floatY = useRef(new Animated.Value(0)).current;
   const pulseScale = useRef(new Animated.Value(1)).current;
+  const scanLineY = useRef(new Animated.Value(4)).current;
+  const ringScale = useRef(new Animated.Value(1)).current;
+  const ringOpacity = useRef(new Animated.Value(0.7)).current;
+  const ctaScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(heroFade, {
         toValue: 1,
-        duration: 700,
+        duration: 650,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(heroSlide, {
         toValue: 0,
-        duration: 700,
+        duration: 650,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
+      Animated.sequence([
+        Animated.delay(200),
+        Animated.parallel([
+          Animated.timing(cardFade, {
+            toValue: 1,
+            duration: 650,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.spring(cardSlide, {
+            toValue: 0,
+            tension: 50,
+            friction: 9,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]),
+      Animated.sequence([
+        Animated.delay(380),
+        Animated.parallel([
+          Animated.timing(sectionFade, {
+            toValue: 1,
+            duration: 700,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(sectionSlide, {
+            toValue: 0,
+            duration: 700,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]),
+      ]),
     ]).start();
 
     Animated.loop(
@@ -104,6 +222,60 @@ export default function LoginScreen({ navigation }: any) {
           toValue: 1,
           duration: 1200,
           easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+
+    // Biometric laser sweep inside fingerprint preview
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(scanLineY, {
+          toValue: 38,
+          duration: 1350,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(scanLineY, {
+          toValue: 4,
+          duration: 1350,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+
+    // Expanding radar ring on live telemetry status
+    Animated.loop(
+      Animated.parallel([
+        Animated.timing(ringScale, {
+          toValue: 2.3,
+          duration: 1600,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(ringOpacity, {
+          toValue: 0,
+          duration: 1600,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+
+    // Subtle CTA breathing pulse
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(ctaScale, {
+          toValue: 1.025,
+          duration: 1700,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(ctaScale, {
+          toValue: 1,
+          duration: 1700,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ])
@@ -377,29 +549,30 @@ export default function LoginScreen({ navigation }: any) {
               marginTop: isDesktop ? 34 : 22,
               gap: isDesktop ? 14 : 10,
             }}>
-              <TouchableOpacity
-                onPress={() => {
-                  setSignupError(null);
-                  setShowSignupModal(true);
-                }}
-                activeOpacity={0.85}
-                style={{
-                  flex: isDesktop ? undefined : 1,
-                  backgroundColor: "#DC2626",
-                  paddingVertical: isDesktop ? 16 : 14,
-                  paddingHorizontal: isDesktop ? 30 : 14,
-                  borderRadius: 12,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                }}
-              >
-                <Text style={{ color: "#FFFFFF", fontSize: isDesktop ? 16 : 14.5, fontWeight: "600" }}>
-                  Create Account
-                </Text>
-                <Feather name="arrow-right" size={16} color="#FFFFFF" />
-              </TouchableOpacity>
+              <Animated.View style={{ flex: isDesktop ? undefined : 1, transform: [{ scale: ctaScale }] }}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setSignupError(null);
+                    setShowSignupModal(true);
+                  }}
+                  activeOpacity={0.85}
+                  style={{
+                    backgroundColor: "#DC2626",
+                    paddingVertical: isDesktop ? 16 : 14,
+                    paddingHorizontal: isDesktop ? 30 : 14,
+                    borderRadius: 12,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 6,
+                  }}
+                >
+                  <Text style={{ color: "#FFFFFF", fontSize: isDesktop ? 16 : 14.5, fontWeight: "600" }}>
+                    Create Account
+                  </Text>
+                  <Feather name="arrow-right" size={16} color="#FFFFFF" />
+                </TouchableOpacity>
+              </Animated.View>
 
               <TouchableOpacity
                 onPress={() => setShowLoginModal(true)}
@@ -470,7 +643,8 @@ export default function LoginScreen({ navigation }: any) {
             borderWidth: 1,
             borderColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.7)",
             gap: isDesktop ? 16 : 12,
-            transform: [{ translateY: floatY }],
+            opacity: cardFade,
+            transform: [{ translateY: Animated.add(floatY, cardSlide) }],
           }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -484,7 +658,10 @@ export default function LoginScreen({ navigation }: any) {
                 </Text>
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(16, 185, 129, 0.12)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
-                <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981", transform: [{ scale: pulseScale }] }} />
+                <View style={{ width: 10, height: 10, alignItems: "center", justifyContent: "center" }}>
+                  <Animated.View style={{ position: "absolute", width: 8, height: 8, borderRadius: 4, backgroundColor: "#10B981", opacity: ringOpacity, transform: [{ scale: ringScale }] }} />
+                  <Animated.View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: "#10B981", transform: [{ scale: pulseScale }] }} />
+                </View>
                 <Text style={{ fontSize: 11, fontWeight: "600", color: "#059669" }}>ONLINE</Text>
               </View>
             </View>
@@ -561,21 +738,37 @@ export default function LoginScreen({ navigation }: any) {
                 backgroundColor: "rgba(220, 38, 38, 0.1)",
                 alignItems: "center",
                 justifyContent: "center",
+                overflow: "hidden",
                 transform: [{ scale: pulseScale }],
               }}>
                 <Feather name="aperture" size={22} color="#DC2626" />
+                <Animated.View
+                  style={{
+                    position: "absolute",
+                    left: 4,
+                    right: 4,
+                    top: 0,
+                    height: 2,
+                    borderRadius: 1,
+                    backgroundColor: "#EF4444",
+                    opacity: 0.85,
+                    transform: [{ translateY: scanLineY }],
+                  }}
+                />
               </Animated.View>
             </View>
           </Animated.View>
         </Animated.View>
 
         {/* ROLE PORTALS SECTION */}
-        <View style={{
+        <Animated.View style={{
           paddingVertical: isDesktop ? 64 : 32,
           paddingHorizontal: isDesktop ? 64 : 18,
           maxWidth: 1240,
           alignSelf: "center",
           width: "100%",
+          opacity: sectionFade,
+          transform: [{ translateY: sectionSlide }],
         }}>
           <Text style={{ fontSize: 12, fontWeight: "600", color: "#DC2626", textTransform: "uppercase", letterSpacing: 1, textAlign: "center" }}>
             Role-Based Architecture
@@ -634,16 +827,21 @@ export default function LoginScreen({ navigation }: any) {
                 title: "Hospital",
                 desc: "Emergency SOS requisitions, tracking & live blood availability.",
               },
-            ].map((item) => (
-              <View key={item.title} style={{
-                width: isDesktop ? undefined : "48%",
-                flex: isDesktop ? 1 : undefined,
-                backgroundColor: isDark ? "rgba(30, 41, 59, 0.4)" : "rgba(255, 255, 255, 0.62)",
-                borderRadius: 18,
-                padding: isDesktop ? 24 : 14,
-                borderWidth: 1,
-                borderColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(148, 163, 184, 0.16)",
-              }}>
+            ].map((item, idx) => (
+              <MotionSpringCard
+                key={item.title}
+                delay={320 + idx * 90}
+                onPress={() => setShowLoginModal(true)}
+                style={{
+                  width: isDesktop ? undefined : "48%",
+                  flex: isDesktop ? 1 : undefined,
+                  backgroundColor: isDark ? "rgba(30, 41, 59, 0.4)" : "rgba(255, 255, 255, 0.62)",
+                  borderRadius: 18,
+                  padding: isDesktop ? 24 : 14,
+                  borderWidth: 1,
+                  borderColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(148, 163, 184, 0.16)",
+                }}
+              >
                 <View style={{
                   width: isDesktop ? 44 : 38,
                   height: isDesktop ? 44 : 38,
@@ -661,10 +859,10 @@ export default function LoginScreen({ navigation }: any) {
                 <Text style={{ color: theme.subText, fontSize: isDesktop ? 14.5 : 12.5, lineHeight: isDesktop ? 22 : 18 }}>
                   {item.desc}
                 </Text>
-              </View>
+              </MotionSpringCard>
             ))}
           </View>
-        </View>
+        </Animated.View>
 
         {/* WORKFLOW SECTION */}
         <View style={{
@@ -711,13 +909,11 @@ export default function LoginScreen({ navigation }: any) {
                 title: "Allocate & Save Lives",
                 body: "Book nearest hospital appointments, stock cold-storage units, and fulfill urgent hospital requests.",
               },
-            ].map((step) => (
-              <View
+            ].map((step, idx) => (
+              <MotionSpringCard
                 key={step.num}
+                delay={480 + idx * 100}
                 style={isDesktop ? { flex: 1 } : {
-                  flexDirection: "row",
-                  alignItems: "flex-start",
-                  gap: 14,
                   backgroundColor: isDark ? "rgba(30, 41, 59, 0.4)" : "rgba(255, 255, 255, 0.58)",
                   borderRadius: 16,
                   padding: 16,
@@ -725,27 +921,29 @@ export default function LoginScreen({ navigation }: any) {
                   borderColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(148, 163, 184, 0.16)",
                 }}
               >
-                <View style={!isDesktop ? {
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
-                  backgroundColor: `${step.color}18`,
-                  alignItems: "center",
-                  justifyContent: "center",
-                } : undefined}>
-                  <Text style={{ fontSize: isDesktop ? 32 : 16, fontWeight: "700", color: step.color, opacity: isDesktop ? 0.85 : 1, marginBottom: isDesktop ? 10 : 0 }}>
-                    {step.num}
-                  </Text>
+                <View style={isDesktop ? undefined : { flexDirection: "row", alignItems: "flex-start", gap: 14 }}>
+                  <View style={!isDesktop ? {
+                    width: 40,
+                    height: 40,
+                    borderRadius: 12,
+                    backgroundColor: `${step.color}18`,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  } : undefined}>
+                    <Text style={{ fontSize: isDesktop ? 32 : 16, fontWeight: "700", color: step.color, opacity: isDesktop ? 0.85 : 1, marginBottom: isDesktop ? 10 : 0 }}>
+                      {step.num}
+                    </Text>
+                  </View>
+                  <View style={!isDesktop ? { flex: 1 } : undefined}>
+                    <Text style={{ color: theme.text, fontSize: isDesktop ? 19 : 16, fontWeight: "600", marginBottom: isDesktop ? 8 : 4 }}>
+                      {step.title}
+                    </Text>
+                    <Text style={{ color: theme.subText, fontSize: isDesktop ? 15 : 13.5, lineHeight: isDesktop ? 23 : 20 }}>
+                      {step.body}
+                    </Text>
+                  </View>
                 </View>
-                <View style={!isDesktop ? { flex: 1 } : undefined}>
-                  <Text style={{ color: theme.text, fontSize: isDesktop ? 19 : 16, fontWeight: "600", marginBottom: isDesktop ? 8 : 4 }}>
-                    {step.title}
-                  </Text>
-                  <Text style={{ color: theme.subText, fontSize: isDesktop ? 15 : 13.5, lineHeight: isDesktop ? 23 : 20 }}>
-                    {step.body}
-                  </Text>
-                </View>
-              </View>
+              </MotionSpringCard>
             ))}
           </View>
         </View>

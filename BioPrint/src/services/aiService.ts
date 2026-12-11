@@ -101,6 +101,7 @@ export const predictBloodGroup = async (
       imageUrl: result.imageUrl || "",
       biometricAnalysis: result.biometric_analysis || {},
       datasetSimilarityMatrix: result.dataset_similarity_matrix || {},
+      allProbabilities: result.all_probabilities || {},
     };
   } catch (error) {
     console.log(
@@ -110,4 +111,75 @@ export const predictBloodGroup = async (
 
     throw error;
   }
+};
+
+export interface FingerPredictionInput {
+  bloodGroup: string;
+  confidence: string;
+  imageUrl?: string;
+  biometricAnalysis?: any;
+  datasetSimilarityMatrix?: Record<string, number>;
+  allProbabilities?: Record<string, number>;
+}
+
+/**
+ * Combines probabilities across 2–3 fingerprint scans into a multi-finger consensus.
+ */
+export function computeMultiFingerConsensus(results: FingerPredictionInput[]) {
+  const classes = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+  const totals: Record<string, number> = Object.fromEntries(classes.map((c) => [c, 0]));
+
+  for (const r of results) {
+    const confNum = parseFloat(String(r.confidence || "0").replace(/[^0-9.]/g, "")) || 70;
+    const probs = r.allProbabilities || {};
+    const hasProbs = classes.some((c) => typeof probs[c] === "number" && probs[c] > 0);
+
+    if (hasProbs) {
+      for (const c of classes) {
+        totals[c] += Number(probs[c] || 0);
+      }
+    } else {
+      const rem = (100 - confNum) / 7;
+      for (const c of classes) {
+        totals[c] += c === r.bloodGroup ? confNum : rem;
+      }
+    }
+  }
+
+  const count = Math.max(1, results.length);
+  const averaged: Record<string, number> = {};
+  for (const c of classes) {
+    averaged[c] = Number((totals[c] / count).toFixed(2));
+  }
+
+  const winner = classes.reduce((best, c) => (averaged[c] > averaged[best] ? c : best), classes[0]);
+  const agreementCount = results.filter((r) => r.bloodGroup === winner).length;
+  const bestFinger = results.reduce((best, r) => {
+    const bVal = parseFloat(String(best.confidence).replace(/[^0-9.]/g, "")) || 0;
+    const rVal = parseFloat(String(r.confidence).replace(/[^0-9.]/g, "")) || 0;
+    return rVal > bVal ? r : best;
+  }, results[0]);
+
+  return {
+    bloodGroup: winner,
+    confidence: `${averaged[winner].toFixed(2)}%`,
+    imageUrl: bestFinger?.imageUrl || "",
+    biometricAnalysis: bestFinger?.biometricAnalysis || {},
+    datasetSimilarityMatrix: bestFinger?.datasetSimilarityMatrix || {},
+    allProbabilities: averaged,
+    fingerCount: count,
+    agreementCount,
+  };
+}
+
+export const predictMultiFingerBloodGroup = async (
+  imageUris: string[],
+  userId?: string
+) => {
+  const perFinger: FingerPredictionInput[] = [];
+  for (const uri of imageUris.slice(0, 3)) {
+    const res = await predictBloodGroup(uri, userId);
+    perFinger.push(res);
+  }
+  return computeMultiFingerConsensus(perFinger);
 };

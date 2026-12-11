@@ -15,18 +15,29 @@ import {
   addInventoryUnit,
   updateInventoryUnit,
   deleteInventoryUnit,
+  getBloodRequests,
+  forecastBloodShortages,
+  buildUnitTraceabilityTimeline,
+  getExchangeListings,
+  createExchangeListing,
+  claimExchangeListing,
 } from "../../../services/donorService";
 import {
   BloodInventoryItem,
+  BloodRequest,
   BloodGroup,
   ComponentType,
   InventoryStatus,
+  StockExchangeListing,
   UserRole,
 } from "../../../types/donor";
 import { MedicalTheme, Badge, StatCard } from "../DonorUIComponents";
 
 export default function InventoryView({ role }: { role: UserRole }) {
   const [inventory, setInventory] = useState<BloodInventoryItem[]>([]);
+  const [requests, setRequests] = useState<BloodRequest[]>([]);
+  const [exchangeListings, setExchangeListings] = useState<StockExchangeListing[]>([]);
+  const [timelineUnit, setTimelineUnit] = useState<BloodInventoryItem | null>(null);
   const [search, setSearch] = useState("");
   const [filterGroup, setFilterGroup] = useState<string>("ALL");
   const [filterComponent, setFilterComponent] = useState<string>("ALL");
@@ -49,8 +60,32 @@ export default function InventoryView({ role }: { role: UserRole }) {
   }, []);
 
   const loadInventory = async () => {
-    const list = await getInventory();
+    const [list, reqs, exch] = await Promise.all([
+      getInventory(),
+      getBloodRequests(),
+      getExchangeListings(),
+    ]);
     setInventory(list);
+    setRequests(reqs);
+    setExchangeListings(exch);
+  };
+
+  const handleListForExchange = async (item: BloodInventoryItem) => {
+    await createExchangeListing({
+      unitId: item.unitId,
+      bloodGroup: item.bloodGroup,
+      componentType: item.componentType,
+      expiryDate: item.expiryDate,
+      sourceHospital: item.storageLocation || "Central Blood Bank",
+      sourceCity: "Bengaluru",
+      contactPhone: "+91 80 2227 5081",
+    });
+    loadInventory();
+  };
+
+  const handleClaimExchange = async (listingId: string) => {
+    await claimExchangeListing(listingId, role === "hospital" ? "Requesting Hospital" : "Central Blood Bank");
+    loadInventory();
   };
 
   const handleAddUnit = async () => {
@@ -194,6 +229,42 @@ export default function InventoryView({ role }: { role: UserRole }) {
         </View>
       )}
 
+      {/* 7-Day Shortage Forecast */}
+      {(() => {
+        const atRisk = forecastBloodShortages(inventory, requests).filter(
+          (f) => f.riskLevel !== "STABLE"
+        );
+        if (atRisk.length === 0) return null;
+        return (
+          <View style={{ backgroundColor: "rgba(255, 255, 255, 0.32)", borderRadius: 16, padding: 16, gap: 10 }}>
+            <Text style={{ fontSize: 15, fontWeight: "600", color: "#0F172A" }}>
+              📉 7-Day Stock Shortage Predictor
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {atRisk.map((f) => (
+                <View
+                  key={f.bloodGroup}
+                  style={{
+                    minWidth: 150,
+                    flex: 1,
+                    backgroundColor: f.riskLevel === "CRITICAL" ? "#FEF2F2" : "#FFFBEB",
+                    borderRadius: 10,
+                    padding: 10,
+                    borderWidth: 1,
+                    borderColor: f.riskLevel === "CRITICAL" ? "#FCA5A5" : "#FDE68A",
+                  }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: f.riskLevel === "CRITICAL" ? "#DC2626" : "#B45309" }}>
+                    {f.bloodGroup} · {f.riskLevel}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: "#475569", marginTop: 2 }}>{f.reason}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })()}
+
       {/* Search & Filters */}
       <View style={styles.filterCard}>
         <View style={styles.searchBox}>
@@ -234,7 +305,7 @@ export default function InventoryView({ role }: { role: UserRole }) {
           <Text style={[styles.th, { flex: 1.5 }]}>STORAGE LOCATION</Text>
           <Text style={[styles.th, { flex: 1.5 }]}>COLLECTION / EXPIRY</Text>
           <Text style={[styles.th, { flex: 1 }]}>STATUS</Text>
-          {isStaffOrAdmin && <Text style={[styles.th, { flex: 1.2, textAlign: "right" }]}>ACTIONS</Text>}
+          <Text style={[styles.th, { flex: 1.6, textAlign: "right" }]}>ACTIONS</Text>
         </View>
 
         {filteredItems.map((item) => {
@@ -276,38 +347,161 @@ export default function InventoryView({ role }: { role: UserRole }) {
                 />
               </View>
 
-              {isStaffOrAdmin && (
-                <View style={{ flex: 1.2, flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
-                  {isAvailable && (
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() => handleStatusChange(item.id, "reserved")}
-                    >
-                      <Feather name="lock" size={14} color="#D97706" />
-                    </TouchableOpacity>
-                  )}
-                  {isReserved && (
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      onPress={() => handleStatusChange(item.id, "available")}
-                    >
-                      <Feather name="unlock" size={14} color="#059669" />
-                    </TouchableOpacity>
-                  )}
+              <View style={{ flex: 1.6, flexDirection: "row", justifyContent: "flex-end", gap: 6 }}>
+                <TouchableOpacity
+                  style={styles.actionIconBtn}
+                  onPress={() => setTimelineUnit(item)}
+                >
+                  <Feather name="git-commit" size={14} color="#0284C7" />
+                </TouchableOpacity>
+                {isStaffOrAdmin && isAvailable && (
+                  <TouchableOpacity
+                    style={styles.actionIconBtn}
+                    onPress={() => handleListForExchange(item)}
+                  >
+                    <Feather name="repeat" size={14} color="#7C3AED" />
+                  </TouchableOpacity>
+                )}
+                {isStaffOrAdmin && isAvailable && (
+                  <TouchableOpacity
+                    style={styles.actionIconBtn}
+                    onPress={() => handleStatusChange(item.id, "reserved")}
+                  >
+                    <Feather name="lock" size={14} color="#D97706" />
+                  </TouchableOpacity>
+                )}
+                {isStaffOrAdmin && isReserved && (
+                  <TouchableOpacity
+                    style={styles.actionIconBtn}
+                    onPress={() => handleStatusChange(item.id, "available")}
+                  >
+                    <Feather name="unlock" size={14} color="#059669" />
+                  </TouchableOpacity>
+                )}
+                {isStaffOrAdmin && (
                   <TouchableOpacity
                     style={styles.actionIconBtn}
                     onPress={() => handleDeleteUnit(item.id, item.unitId)}
                   >
                     <Feather name="trash-2" size={14} color="#DC2626" />
                   </TouchableOpacity>
-                </View>
-              )}
+                )}
+              </View>
             </View>
           );
         })}
           </View>
         </ScrollView>
       </View>
+
+      {/* CROSS-HOSPITAL EMERGENCY STOCK EXCHANGE */}
+      <View style={{ backgroundColor: "rgba(255, 255, 255, 0.28)", borderRadius: 16, padding: 18, gap: 12 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <View>
+            <Text style={{ fontSize: 17, fontWeight: "600", color: "#0F172A" }}>
+              🔄 Cross-Hospital Emergency Stock Exchange
+            </Text>
+            <Text style={{ fontSize: 12.5, color: "#64748B", marginTop: 2 }}>
+              Claim surplus units nearing expiry from partner hospitals to prevent blood wastage
+            </Text>
+          </View>
+          <Badge
+            label={`${exchangeListings.filter((e) => e.status === "OPEN").length} Available`}
+            variant="info"
+            size="sm"
+          />
+        </View>
+
+        <View style={{ gap: 10 }}>
+          {exchangeListings.map((ex) => (
+            <View
+              key={ex.id}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 10,
+                backgroundColor: "rgba(255, 255, 255, 0.5)",
+                borderRadius: 12,
+                padding: 12,
+                borderWidth: 1,
+                borderColor: "rgba(148, 163, 184, 0.2)",
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 190 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Badge label={ex.bloodGroup} variant="primary" size="sm" />
+                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#0F172A" }}>
+                    {ex.componentType} ({ex.unitId})
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, color: "#64748B", marginTop: 4 }}>
+                  {ex.sourceHospital} · {ex.sourceCity} · Exp: {ex.expiryDate}
+                </Text>
+              </View>
+
+              {ex.status === "OPEN" ? (
+                <TouchableOpacity
+                  onPress={() => handleClaimExchange(ex.id)}
+                  style={{ backgroundColor: "#7C3AED", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 }}
+                >
+                  <Text style={{ color: "#FFF", fontSize: 12.5, fontWeight: "600" }}>Claim Transfer</Text>
+                </TouchableOpacity>
+              ) : (
+                <Badge label={`CLAIMED · ${ex.claimedByHospital || "Partner"}`} variant="success" size="sm" />
+              )}
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* VEIN-TO-VEIN TRACEABILITY TIMELINE MODAL */}
+      <Modal visible={Boolean(timelineUnit)} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Vein-to-Vein Traceability</Text>
+                <Text style={styles.modalSubtitle}>
+                  Unit {timelineUnit?.unitId} · {timelineUnit?.bloodGroup} ({timelineUnit?.componentType})
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setTimelineUnit(null)}>
+                <Feather name="x" size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 12, marginTop: 8 }}>
+              {timelineUnit &&
+                buildUnitTraceabilityTimeline(timelineUnit, requests).map((st) => (
+                  <View key={st.stage} style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
+                    <View
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 12,
+                        backgroundColor: st.completed ? "#16A34A" : "#CBD5E1",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        marginTop: 2,
+                      }}
+                    >
+                      <Feather name={st.completed ? "check" : "clock"} size={13} color="#FFF" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <Text style={{ fontSize: 14, fontWeight: "600", color: "#0F172A" }}>{st.stage}</Text>
+                        <Text style={{ fontSize: 11.5, color: "#64748B" }}>{st.timestamp}</Text>
+                      </View>
+                      <Text style={{ fontSize: 12.5, color: "#475569", marginTop: 2 }}>{st.detail}</Text>
+                    </View>
+                  </View>
+                ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* ADD BLOOD UNIT MODAL */}
       <Modal visible={modalVisible} transparent animationType="fade">

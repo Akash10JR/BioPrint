@@ -187,3 +187,18 @@ export interface NotificationItem {
   urgent?: boolean;
   createdAt: string;
 }
+
+export interface StockExchangeListing {
+  id: string;
+  unitId: string;
+  bloodGroup: BloodGroup;
+  componentType: ComponentType;
+  expiryDate: string;
+  sourceHospital: string;
+  sourceCity: string;
+  contactPhone: string;
+  status: "OPEN" | "CLAIMED";
+  claimedByHospital?: string;
+  claimedAt?: string;
+  createdAt: string;
+}

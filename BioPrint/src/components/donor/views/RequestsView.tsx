@@ -15,6 +15,9 @@ import {
   createBloodRequest,
   updateBloodRequestStatus,
   fulfillBloodRequest,
+  getDonors,
+  findCompatibleSosDonors,
+  createNotification,
 } from "../../../services/donorService";
 import {
   buildBloodRequestMessage,
@@ -27,6 +30,7 @@ import { generateBloodRequestPDF } from "../../../services/pdfService";
 import {
   BloodRequest,
   BloodGroup,
+  DonorProfile,
   RequestUrgency,
   RequestStatus,
   UserRole,
@@ -59,6 +63,52 @@ export default function RequestsView({
   const [dispatchPhone, setDispatchPhone] = useState("");
   const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [dispatchSuccess, setDispatchSuccess] = useState<string | null>(null);
+  const [sosTargetReq, setSosTargetReq] = useState<BloodRequest | null>(null);
+  const [sosMatchedDonors, setSosMatchedDonors] = useState<DonorProfile[]>([]);
+  const [sosBroadcasting, setSosBroadcasting] = useState(false);
+  const [sosStatusMsg, setSosStatusMsg] = useState<string | null>(null);
+
+  const openSosRadar = async (req: BloodRequest) => {
+    setSosStatusMsg(null);
+    setSosTargetReq(req);
+    const allDonors = await getDonors();
+    const matched = findCompatibleSosDonors(req.requiredBloodGroup, allDonors, req.hospitalName);
+    setSosMatchedDonors(matched);
+  };
+
+  const handleSosBroadcast = async () => {
+    if (!sosTargetReq) return;
+    setSosBroadcasting(true);
+    try {
+      const msg = buildBloodRequestMessage(sosTargetReq);
+      await createNotification({
+        title: `🚨 SOS Radar Broadcast: ${sosTargetReq.requiredBloodGroup}`,
+        message: `${sosMatchedDonors.length} compatible eligible donor(s) alerted for ${sosTargetReq.hospitalName} (${sosTargetReq.unitsRequired} unit(s)).`,
+        type: "EMERGENCY_SOS",
+        urgent: true,
+        targetRole: "ALL",
+      });
+
+      let dispatched = 0;
+      for (const donor of sosMatchedDonors) {
+        if (donor.email) {
+          await dispatchEmailMessage(donor.email, msg.subject, msg.body);
+          dispatched++;
+        }
+        if (donor.phone) {
+          await dispatchWhatsAppMessage(donor.phone, msg.body);
+          await dispatchSmsMessage(donor.phone, msg.smsBody);
+          dispatched++;
+        }
+      }
+
+      setSosStatusMsg(
+        `SOS dispatched to ${sosMatchedDonors.length} compatible eligible donor(s) (${dispatched} channel messages queued).`
+      );
+    } finally {
+      setSosBroadcasting(false);
+    }
+  };
 
   useEffect(() => {
     loadRequests();
@@ -252,6 +302,14 @@ export default function RequestsView({
                   >
                     <Feather name="share-2" size={13} color="#DC2626" />
                   </TouchableOpacity>
+                  {isStaffOrAdmin && !isFulfilled && (req.urgency === "EMERGENCY" || req.urgency === "URGENT") && (
+                    <TouchableOpacity
+                      onPress={() => openSosRadar(req)}
+                      style={{ padding: 4, backgroundColor: "#DC2626", borderRadius: 6 }}
+                    >
+                      <Feather name="radio" size={13} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
 
@@ -511,6 +569,89 @@ export default function RequestsView({
               onPress={() => setCreatedRequest(null)}
             >
               <Text style={{ color: "#FFF", fontWeight: "500", fontSize: 14 }}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* EMERGENCY SOS RADAR BROADCAST MODAL */}
+      <Modal visible={Boolean(sosTargetReq)} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalBox, { maxHeight: "88%" }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { color: "#DC2626" }]}>
+                  📡 Emergency SOS Donor Radar
+                </Text>
+                <Text style={styles.modalSubtitle}>
+                  Compatible eligible donors for {sosTargetReq?.requiredBloodGroup} ({sosTargetReq?.hospitalName})
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setSosTargetReq(null)}>
+                <Feather name="x" size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 260, marginVertical: 12 }} contentContainerStyle={{ gap: 8 }}>
+              {sosMatchedDonors.length === 0 ? (
+                <Text style={{ fontSize: 13, color: "#64748B", textAlign: "center", paddingVertical: 20 }}>
+                  No eligible compatible donors currently found outside 90-day cooldown.
+                </Text>
+              ) : (
+                sosMatchedDonors.map((d) => (
+                  <View
+                    key={d.id}
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      backgroundColor: "#F8FAFC",
+                      borderRadius: 10,
+                      padding: 12,
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: "600", color: "#0F172A" }}>{d.fullName}</Text>
+                      <Text style={{ fontSize: 12, color: "#64748B" }}>
+                        {d.city} · {d.phone || d.email}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: "flex-end", gap: 4 }}>
+                      <Badge
+                        label={d.confirmedBloodGroup || d.predictedBloodGroup || "N/A"}
+                        variant={d.confirmedBloodGroup ? "success" : "warning"}
+                        size="sm"
+                      />
+                      <Text style={{ fontSize: 10.5, color: "#059669", fontWeight: "500" }}>ELIGIBLE</Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+
+            {sosStatusMsg && (
+              <View style={{ backgroundColor: "#ECFDF5", borderRadius: 10, padding: 10, marginBottom: 10 }}>
+                <Text style={{ fontSize: 12.5, color: "#065F46", fontWeight: "500" }}>{sosStatusMsg}</Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              disabled={sosBroadcasting || sosMatchedDonors.length === 0}
+              onPress={handleSosBroadcast}
+              style={{
+                backgroundColor: sosMatchedDonors.length === 0 ? "#94A3B8" : "#DC2626",
+                paddingVertical: 13,
+                borderRadius: 10,
+                alignItems: "center",
+              }}
+            >
+              <Text style={{ color: "#FFF", fontWeight: "600", fontSize: 14 }}>
+                {sosBroadcasting
+                  ? "Broadcasting SOS..."
+                  : `Broadcast SOS to ${sosMatchedDonors.length} Compatible Donor(s)`}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>

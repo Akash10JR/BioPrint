@@ -121,7 +121,7 @@ export const generateScanPDF = async (
   return printOrShareHtml(html);
 };
 
-export const generateDonorCertificatePDF = async (donor: DonorProfile) => {
+export const generateDonorCardPDF = async (donor: DonorProfile) => {
   const issuedAt = new Date().toLocaleString();
   const isEligible = donor.eligibilityStatus === "ELIGIBLE";
 
@@ -319,6 +319,62 @@ export const generateBloodRequestPDF = async (req: BloodRequest) => {
         <div class="footer">
           <span>© 2026 BioPrint Blood Donor Management System</span>
           <span>Requisition Ref: ${req.requestId} · Page 1 of 1</span>
+        </div>
+      </body>
+    </html>
+  `;
+
+  return printOrShareHtml(html);
+};
+
+/**
+ * Generates an Appreciation Certificate PDF for a blood donor
+ */
+export const generateDonorCertificatePDF = async (donor: DonorProfile) => {
+  const donations = Math.max(1, Number(donor.totalDonations) || 0);
+  const lives = donations * 3;
+  const liters = (donations * 0.45).toFixed(2);
+  const bloodGroup = donor.confirmedBloodGroup || donor.predictedBloodGroup || "N/A";
+  const issuedDate = new Date().toLocaleDateString("en-US", { dateStyle: "long" });
+
+  const html = `
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <style>
+          @page { size: A4 landscape; margin: 18mm; }
+          body { font-family: 'Segoe UI', Arial, sans-serif; color: #0F172A; background: #FFF; margin: 0; }
+          .frame { border: 6px double #DC2626; border-radius: 16px; padding: 36px 48px; text-align: center; }
+          .brand { font-size: 15px; font-weight: 700; color: #DC2626; letter-spacing: 2px; text-transform: uppercase; }
+          .title { font-size: 38px; font-weight: 700; color: #0F172A; margin: 14px 0 8px; }
+          .sub { font-size: 16px; color: #475569; margin-bottom: 24px; }
+          .name { font-size: 34px; font-weight: 700; color: #DC2626; border-bottom: 2px solid #E2E8F0; display: inline-block; padding: 0 28px 8px; margin-bottom: 18px; }
+          .desc { font-size: 15px; color: #334155; max-width: 680px; margin: 0 auto 24px; line-height: 1.7; }
+          .stats { display: flex; justify-content: center; gap: 28px; margin: 22px 0 30px; }
+          .stat { background: #FEF2F2; border: 1px solid #FECACA; border-radius: 12px; padding: 14px 24px; min-width: 140px; }
+          .stat-val { font-size: 24px; font-weight: 800; color: #DC2626; }
+          .stat-lbl { font-size: 11px; color: #64748B; text-transform: uppercase; margin-top: 4px; }
+          .footer { display: flex; justify-content: space-between; margin-top: 28px; padding-top: 16px; border-top: 1px solid #E2E8F0; font-size: 12px; color: #64748B; }
+        </style>
+      </head>
+      <body>
+        <div class="frame">
+          <div class="brand">BioPrint Blood Donor Management System</div>
+          <div class="title">Certificate of Appreciation</div>
+          <div class="sub">Awarded in recognition of life-saving voluntary blood donation</div>
+          <div class="name">${donor.fullName}</div>
+          <div class="desc">
+            For selfless commitment to community healthcare and voluntary blood donation (Donor ID: <strong>${donor.id}</strong> · Blood Group: <strong>${bloodGroup}</strong>). Your generosity directly strengthens emergency medical readiness.
+          </div>
+          <div class="stats">
+            <div class="stat"><div class="stat-val">${donor.totalDonations || 0}</div><div class="stat-lbl">Donations</div></div>
+            <div class="stat"><div class="stat-val">${liters} L</div><div class="stat-lbl">Blood Contributed</div></div>
+            <div class="stat"><div class="stat-val">Up to ${lives}</div><div class="stat-lbl">Lives Impacted</div></div>
+          </div>
+          <div class="footer">
+            <span>Issued on ${issuedDate}</span>
+            <span>BioPrint Clinical Governance · Verified Registry</span>
+          </div>
         </div>
       </body>
     </html>

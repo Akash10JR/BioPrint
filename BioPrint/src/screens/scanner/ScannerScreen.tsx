@@ -31,6 +31,28 @@ export default function ScannerScreen({
   const [scanning, setScanning] = useState(false);
 
   const [image, setImage] = useState<any>(null);
+  const [multiImages, setMultiImages] = useState<string[]>([]);
+
+  const pickMultiImages = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Permission Required", "Gallery access is needed.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      selectionLimit: 3,
+      quality: 1,
+    });
+    if (!result.canceled) {
+      const uris = result.assets.slice(0, 3).map((a) => a.uri);
+      setMultiImages(uris);
+      if (uris.length >= 2) {
+        navigation.navigate("ScanLoading", { imageUri: uris[0], imageUris: uris });
+      }
+    }
+  };
 
   const pulseAnim = useRef(
     new Animated.Value(1)
@@ -365,6 +387,25 @@ export default function ScannerScreen({
         </LinearGradient>
 
       </TouchableOpacity>
+      <TouchableOpacity
+        onPress={pickMultiImages}
+        activeOpacity={0.8}
+        style={{
+          marginTop: 14,
+          backgroundColor: theme.card,
+          paddingVertical: 14,
+          borderRadius: 18,
+          borderWidth: 1,
+          borderColor: "rgba(37, 99, 235, 0.25)",
+        }}
+      >
+        <Text style={{ color: "#2563EB", textAlign: "center", fontSize: 15, fontWeight: "600" }}>
+          {multiImages.length > 0
+            ? `3-Finger Consensus (${multiImages.length}/3 selected)`
+            : "3-Finger Consensus Scan (Select 2–3)"}
+        </Text>
+      </TouchableOpacity>
+
       </ScrollView>
 
     </View>

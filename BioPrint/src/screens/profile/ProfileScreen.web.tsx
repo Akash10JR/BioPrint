@@ -50,8 +50,8 @@ export default function ProfileScreenWeb({
     : "#64748B";
 
   const cardColor = isDark
-    ? "#1E293B"
-    : theme.card;
+    ? "rgba(30, 41, 59, 0.4)"
+    : "rgba(255, 255, 255, 0.28)";
 
   const [name, setName] =
     useState("User");
@@ -217,25 +217,13 @@ export default function ProfileScreenWeb({
   }
 
   const profileGradient = (isDark
-    ? ["#1E293B", "#0F172A"]
-    : ["#FFFFFF", "#F8FAFC"]) as [string, string];
+    ? ["rgba(30, 41, 59, 0.42)", "rgba(15, 23, 42, 0.32)"]
+    : ["rgba(255, 255, 255, 0.34)", "rgba(255, 255, 255, 0.22)"]) as [string, string];
 
-  const borderCol = isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
-  const shadowStyle = isDark
-    ? {
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 12,
-        elevation: 6,
-      }
-    : {
-        shadowColor: "#0F172A",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.05,
-        shadowRadius: 12,
-        elevation: 3,
-      };
+  const borderCol = isDark ? "rgba(255,255,255,0.08)" : "rgba(148, 163, 184, 0.14)";
+  const shadowStyle: any = {
+    backdropFilter: "blur(10px)",
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
@@ -246,32 +234,10 @@ export default function ProfileScreenWeb({
         showsVerticalScrollIndicator={false}
       >
       <View style={{ width: '100%', maxWidth: 1100 }}>
-        
-        {/* Header Navigation / Back button */}
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            marginBottom: 25,
-            paddingVertical: 10,
-            paddingHorizontal: 16,
-            borderRadius: 12,
-            backgroundColor: cardColor,
-            alignSelf: 'flex-start',
-            borderWidth: 1,
-            borderColor: borderCol,
-            ...shadowStyle
-          }}
-        >
-          <Feather name="arrow-left" size={16} color={textColor} style={{ marginRight: 8 }} />
-          <Text style={{ fontSize: 14, color: textColor, fontWeight: '600' }}>Back to Dashboard</Text>
-        </TouchableOpacity>
 
         {/* Page Title Section */}
         <View style={{ marginBottom: 35 }}>
-          <Text style={{ fontSize: 36, fontWeight: "900", color: textColor, letterSpacing: -0.5 }}>
+          <Text style={{ fontSize: 36, fontWeight: "600", color: textColor, letterSpacing: -0.5 }}>
             Settings & Profile
           </Text>
           <Text style={{ fontSize: 16, color: subTextColor, marginTop: 6 }}>
@@ -342,7 +308,7 @@ export default function ProfileScreenWeb({
                 style={{
                   color: textColor,
                   fontSize: 26,
-                  fontWeight: "800",
+                  fontWeight: "600",
                   marginTop: 20,
                   textAlign: "center",
                 }}
@@ -373,7 +339,7 @@ export default function ProfileScreenWeb({
                   borderColor: isDark ? "rgba(0, 229, 255, 0.2)" : "rgba(59, 130, 246, 0.15)"
                 }}
               >
-                <Text style={{ color: isDark ? "#00E5FF" : "#2563EB", fontWeight: "700", fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                <Text style={{ color: isDark ? "#00E5FF" : "#2563EB", fontWeight: "500", fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   {status} Account
                 </Text>
               </View>
@@ -400,7 +366,7 @@ export default function ProfileScreenWeb({
                   style={{
                     color: isDark ? "#FCA5A5" : "#DC2626",
                     fontSize: 15,
-                    fontWeight: "700",
+                    fontWeight: "500",
                   }}
                 >
                   Sign Out
@@ -418,68 +384,56 @@ export default function ProfileScreenWeb({
                 style={{
                   flex: 1,
                   backgroundColor: cardColor,
-                  borderRadius: 24,
-                  paddingVertical: 24,
+                  borderRadius: 18,
+                  paddingVertical: 22,
                   paddingHorizontal: 20,
                   alignItems: "center",
                   marginRight: 16,
-                  borderWidth: 1,
-                  borderColor: borderCol,
-                  borderTopWidth: 4,
-                  borderTopColor: "#3B82F6",
                   ...shadowStyle,
                 }}
               >
                 <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: isDark ? "rgba(59, 130, 246, 0.15)" : "rgba(59, 130, 246, 0.08)", justifyContent: "center", alignItems: "center", marginBottom: 12 }}>
                   <Feather name="activity" size={20} color="#3B82F6" />
                 </View>
-                <Text style={{ fontSize: 32, fontWeight: "900", color: "#3B82F6" }}>{totalScans}</Text>
-                <Text style={{ color: subTextColor, marginTop: 8, fontSize: 12, fontWeight: "700", textTransform: 'uppercase', letterSpacing: 0.8 }}>Total Scans</Text>
+                <Text style={{ fontSize: 32, fontWeight: "600", color: "#3B82F6" }}>{totalScans}</Text>
+                <Text style={{ color: subTextColor, marginTop: 8, fontSize: 12, fontWeight: "500", textTransform: 'uppercase', letterSpacing: 0.8 }}>Total Scans</Text>
               </View>
 
               <View
                 style={{
                   flex: 1,
                   backgroundColor: cardColor,
-                  borderRadius: 24,
-                  paddingVertical: 24,
+                  borderRadius: 18,
+                  paddingVertical: 22,
                   paddingHorizontal: 20,
                   alignItems: "center",
                   marginRight: 16,
-                  borderWidth: 1,
-                  borderColor: borderCol,
-                  borderTopWidth: 4,
-                  borderTopColor: "#8B5CF6",
                   ...shadowStyle,
                 }}
               >
                 <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: isDark ? "rgba(139, 92, 246, 0.15)" : "rgba(139, 92, 246, 0.08)", justifyContent: "center", alignItems: "center", marginBottom: 12 }}>
                   <Feather name="droplet" size={20} color="#8B5CF6" />
                 </View>
-                <Text style={{ fontSize: 32, fontWeight: "900", color: "#8B5CF6" }}>{latestResult}</Text>
-                <Text style={{ color: subTextColor, marginTop: 8, fontSize: 12, fontWeight: "700", textTransform: 'uppercase', letterSpacing: 0.8 }}>Latest Result</Text>
+                <Text style={{ fontSize: 32, fontWeight: "600", color: "#8B5CF6" }}>{latestResult}</Text>
+                <Text style={{ color: subTextColor, marginTop: 8, fontSize: 12, fontWeight: "500", textTransform: 'uppercase', letterSpacing: 0.8 }}>Latest Result</Text>
               </View>
 
               <View
                 style={{
                   flex: 1,
                   backgroundColor: cardColor,
-                  borderRadius: 24,
-                  paddingVertical: 24,
+                  borderRadius: 18,
+                  paddingVertical: 22,
                   paddingHorizontal: 20,
                   alignItems: "center",
-                  borderWidth: 1,
-                  borderColor: borderCol,
-                  borderTopWidth: 4,
-                  borderTopColor: "#10B981",
                   ...shadowStyle,
                 }}
               >
                 <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: isDark ? "rgba(16, 185, 129, 0.15)" : "rgba(16, 185, 129, 0.08)", justifyContent: "center", alignItems: "center", marginBottom: 12 }}>
                   <Feather name="award" size={20} color="#10B981" />
                 </View>
-                <Text style={{ fontSize: 32, fontWeight: "900", color: "#10B981" }}>91%</Text>
-                <Text style={{ color: subTextColor, marginTop: 8, fontSize: 12, fontWeight: "700", textTransform: 'uppercase', letterSpacing: 0.8 }}>Avg Accuracy</Text>
+                <Text style={{ fontSize: 32, fontWeight: "600", color: "#10B981" }}>91%</Text>
+                <Text style={{ color: subTextColor, marginTop: 8, fontSize: 12, fontWeight: "500", textTransform: 'uppercase', letterSpacing: 0.8 }}>Avg Accuracy</Text>
               </View>
             </View>
 
@@ -495,7 +449,7 @@ export default function ProfileScreenWeb({
                 ...shadowStyle,
               }}
             >
-              <Text style={{ color: textColor, fontSize: 22, fontWeight: "800", marginBottom: 25 }}>
+              <Text style={{ color: textColor, fontSize: 22, fontWeight: "600", marginBottom: 25 }}>
                 Account Details
               </Text>
 
@@ -540,7 +494,7 @@ export default function ProfileScreenWeb({
                   <Text style={{
                     color: status === "Verified" || status === "Active" ? "#10B981" : "#F59E0B",
                     fontSize: 14,
-                    fontWeight: '700'
+                    fontWeight: '500'
                   }}>{status}</Text>
                 </View>
               </View>

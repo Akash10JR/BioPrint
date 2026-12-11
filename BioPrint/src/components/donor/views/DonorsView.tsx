@@ -7,9 +7,10 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Modal,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { getDonors } from "../../../services/donorService";
+import { getDonors, parseDonorQrPayload } from "../../../services/donorService";
 import { DonorProfile, BloodGroup } from "../../../types/donor";
 import { Badge, MedicalTheme } from "../DonorUIComponents";
 
@@ -24,6 +25,29 @@ export default function DonorsView({
   const [donors, setDonors] = useState<DonorProfile[]>([]);
   const [search, setSearch] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string>("ALL");
+  const [checkInVisible, setCheckInVisible] = useState(false);
+  const [checkInInput, setCheckInInput] = useState("");
+  const [checkInResult, setCheckInResult] = useState<DonorProfile | null>(null);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+
+  const handleQrCheckInLookup = () => {
+    setCheckInError(null);
+    const parsedId = parseDonorQrPayload(checkInInput);
+    if (!parsedId) {
+      setCheckInError("Enter a Donor ID (e.g. DNR-1001) or paste a QR pass code.");
+      setCheckInResult(null);
+      return;
+    }
+    const found = donors.find(
+      (d) => d.id.toUpperCase() === parsedId || d.email?.toUpperCase() === parsedId
+    );
+    if (!found) {
+      setCheckInError(`No donor found matching "${parsedId}".`);
+      setCheckInResult(null);
+      return;
+    }
+    setCheckInResult(found);
+  };
 
   useEffect(() => {
     loadDonors();
@@ -60,10 +84,24 @@ export default function DonorsView({
             Manage registered donors, verification status, and blood group profiles.
           </Text>
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={onRegisterClick}>
-          <Feather name="user-plus" size={16} color="#FFF" />
-          <Text style={styles.addBtnText}>Register New Donor</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+          <TouchableOpacity
+            style={[styles.addBtn, { backgroundColor: "#0F172A" }]}
+            onPress={() => {
+              setCheckInInput("");
+              setCheckInResult(null);
+              setCheckInError(null);
+              setCheckInVisible(true);
+            }}
+          >
+            <Feather name="maximize" size={16} color="#FFF" />
+            <Text style={styles.addBtnText}>QR / ID Check-In</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.addBtn} onPress={onRegisterClick}>
+            <Feather name="user-plus" size={16} color="#FFF" />
+            <Text style={styles.addBtnText}>Register New Donor</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Filters & Search */}
@@ -196,6 +234,73 @@ export default function DonorsView({
           </ScrollView>
         </View>
       )}
+
+      {/* QR / ID CHECK-IN MODAL */}
+      <Modal visible={checkInVisible} transparent animationType="fade">
+        <View style={{ flex: 1, backgroundColor: "rgba(15, 23, 42, 0.55)", justifyContent: "center", alignItems: "center", padding: 20 }}>
+          <View style={{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 22, width: "100%", maxWidth: 440, gap: 14 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={{ fontSize: 18, fontWeight: "600", color: "#0F172A" }}>
+                Donor QR / ID Check-In
+              </Text>
+              <TouchableOpacity onPress={() => setCheckInVisible(false)}>
+                <Feather name="x" size={20} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 13, color: "#64748B" }}>
+              Paste scanned QR payload (BIOPRINT-DONOR:...) or enter Donor ID (e.g. DNR-1001).
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput
+                value={checkInInput}
+                onChangeText={setCheckInInput}
+                placeholder="DNR-1001 or BIOPRINT-DONOR:..."
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="characters"
+                style={{ flex: 1, backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#CBD5E1", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: "#0F172A" }}
+              />
+              <TouchableOpacity
+                onPress={handleQrCheckInLookup}
+                style={{ backgroundColor: "#DC2626", paddingHorizontal: 16, borderRadius: 10, justifyContent: "center" }}
+              >
+                <Text style={{ color: "#FFF", fontWeight: "600", fontSize: 14 }}>Verify</Text>
+              </TouchableOpacity>
+            </View>
+
+            {checkInError && (
+              <Text style={{ color: "#DC2626", fontSize: 13, fontWeight: "500" }}>{checkInError}</Text>
+            )}
+
+            {checkInResult && (
+              <View style={{ backgroundColor: "#F8FAFC", borderRadius: 12, padding: 14, gap: 6, borderWidth: 1, borderColor: "#E2E8F0" }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={{ fontSize: 16, fontWeight: "600", color: "#0F172A" }}>{checkInResult.fullName}</Text>
+                  <Badge
+                    label={checkInResult.eligibilityStatus}
+                    variant={checkInResult.eligibilityStatus === "ELIGIBLE" ? "success" : "danger"}
+                    size="sm"
+                  />
+                </View>
+                <Text style={{ fontSize: 13, color: "#475569" }}>
+                  ID: {checkInResult.id} · Confirmed Group: {checkInResult.confirmedBloodGroup || "Pending Lab"}
+                </Text>
+                <Text style={{ fontSize: 12.5, color: "#64748B" }}>
+                  {checkInResult.nextEligibleDate ? `Next Eligible: ${checkInResult.nextEligibleDate}` : "Ready for phlebotomy intake"}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setCheckInVisible(false);
+                    onSelectDonor(checkInResult);
+                  }}
+                  style={{ backgroundColor: "#0F172A", borderRadius: 10, paddingVertical: 10, alignItems: "center", marginTop: 6 }}
+                >
+                  <Text style={{ color: "#FFF", fontWeight: "600", fontSize: 13.5 }}>Open Donor Profile →</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

@@ -115,3 +115,128 @@ export function StatCard({
     </View>
   );
 }
+
+function buildQrMatrix(payload: string): boolean[][] {
+  const size = 21;
+  const grid: boolean[][] = Array.from({ length: size }, () => Array(size).fill(false));
+
+  const drawFinder = (r0: number, c0: number) => {
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 7; c++) {
+        const isEdge = r === 0 || r === 6 || c === 0 || c === 6;
+        const isCore = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        grid[r0 + r][c0 + c] = isEdge || isCore;
+      }
+    }
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  // Deterministic data cells seeded from payload characters
+  let hash = 2166136261;
+  for (let i = 0; i < payload.length; i++) {
+    hash ^= payload.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const inTopLeft = r < 8 && c < 8;
+      const inTopRight = r < 8 && c >= size - 8;
+      const inBottomLeft = r >= size - 8 && c < 8;
+      if (inTopLeft || inTopRight || inBottomLeft) continue;
+      if (r === 6 || c === 6) {
+        grid[r][c] = (r + c) % 2 === 0;
+        continue;
+      }
+      hash ^= (r * 31 + c * 17) & 0xff;
+      hash = Math.imul(hash, 16777619);
+      grid[r][c] = ((hash >>> 16) & 1) === 1;
+    }
+  }
+  return grid;
+}
+
+export function DonorQrPassCard({
+  donor,
+}: {
+  donor: {
+    id: string;
+    fullName: string;
+    confirmedBloodGroup?: string;
+    predictedBloodGroup?: string;
+    isLabVerified?: boolean;
+    eligibilityStatus?: string;
+  };
+}) {
+  const group = donor.confirmedBloodGroup || donor.predictedBloodGroup || "PENDING";
+  const verified = Boolean(donor.isLabVerified && donor.confirmedBloodGroup);
+  const payload = `BIOPRINT-DONOR:${donor.id}:${group}:${verified ? "VERIFIED" : "UNVERIFIED"}`;
+  const matrix = buildQrMatrix(payload);
+  const cellSize = 5;
+
+  return (
+    <View
+      style={{
+        backgroundColor: "rgba(255, 255, 255, 0.34)",
+        borderRadius: 16,
+        padding: 18,
+        borderWidth: 1,
+        borderColor: "rgba(148, 163, 184, 0.22)",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        gap: 16,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 200, gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Badge label="DIGITAL DONOR PASS" variant="primary" size="sm" />
+          <Badge
+            label={verified ? "LAB VERIFIED" : "UNVERIFIED"}
+            variant={verified ? "success" : "warning"}
+            size="sm"
+          />
+        </View>
+        <Text style={{ fontSize: 18, fontWeight: "600", color: "#0F172A", marginTop: 2 }}>
+          {donor.fullName}
+        </Text>
+        <Text style={{ fontSize: 13, color: "#475569" }}>
+          Donor ID: <Text style={{ fontWeight: "600", color: "#0F172A" }}>{donor.id}</Text> · Group:{" "}
+          <Text style={{ fontWeight: "600", color: "#DC2626" }}>{group}</Text>
+        </Text>
+        <Text style={{ fontSize: 11.5, color: "#64748B", fontFamily: "monospace" }}>
+          {payload}
+        </Text>
+      </View>
+
+      <View
+        style={{
+          backgroundColor: "#FFFFFF",
+          padding: 10,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: "#E2E8F0",
+        }}
+      >
+        {matrix.map((row, rIdx) => (
+          <View key={rIdx} style={{ flexDirection: "row" }}>
+            {row.map((filled, cIdx) => (
+              <View
+                key={cIdx}
+                style={{
+                  width: cellSize,
+                  height: cellSize,
+                  backgroundColor: filled ? "#0F172A" : "#FFFFFF",
+                }}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}

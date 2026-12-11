@@ -14,9 +14,11 @@ import {
   updateDonor,
   getDonationsByDonor,
   getAppointments,
+  computeDonorImpact,
 } from "../../../services/donorService";
+import { generateDonorCertificatePDF } from "../../../services/pdfService";
 import { DonorProfile, DonationRecord, Appointment, BloodGroup } from "../../../types/donor";
-import { MedicalTheme, Badge, StatCard } from "../DonorUIComponents";
+import { MedicalTheme, Badge, StatCard, DonorQrPassCard } from "../DonorUIComponents";
 
 export default function DonorProfileView({
   donorId,
@@ -268,6 +270,58 @@ export default function DonorProfileView({
           badgeVariant="info"
         />
       </View>
+
+      {/* QR Digital Donor Pass */}
+      <DonorQrPassCard donor={donor} />
+
+      {/* Donor Impact & Milestones */}
+      {(() => {
+        const impact = computeDonorImpact(donor);
+        return (
+          <View style={styles.card}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <View>
+                <Text style={styles.cardTitle}>Donor Impact & Milestones</Text>
+                <Text style={{ fontSize: 13, color: "#64748B", marginTop: 2 }}>
+                  1 blood donation can help save up to 3 lives across RBC, Plasma & Platelets
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => generateDonorCertificatePDF(donor)}
+                style={{ backgroundColor: "#DC2626", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <Feather name="award" size={14} color="#FFFFFF" />
+                <Text style={{ color: "#FFFFFF", fontSize: 12.5, fontWeight: "600" }}>
+                  Appreciation Certificate
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap", marginTop: 14 }}>
+              <View style={{ flex: 1, minWidth: 130, backgroundColor: "rgba(254, 242, 242, 0.75)", borderRadius: 12, padding: 12 }}>
+                <Text style={{ fontSize: 22, fontWeight: "700", color: "#DC2626" }}>{impact.litersDonated} L</Text>
+                <Text style={{ fontSize: 12, color: "#64748B", marginTop: 2 }}>Total Volume Donated</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 130, backgroundColor: "rgba(236, 253, 245, 0.85)", borderRadius: 12, padding: 12 }}>
+                <Text style={{ fontSize: 22, fontWeight: "700", color: "#059669" }}>Up to {impact.livesImpacted}</Text>
+                <Text style={{ fontSize: 12, color: "#64748B", marginTop: 2 }}>Estimated Lives Impacted</Text>
+              </View>
+            </View>
+
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+              {impact.badges.length === 0 ? (
+                <Text style={{ fontSize: 12.5, color: "#64748B" }}>
+                  Complete your first donation to unlock your "First Drop" milestone badge!
+                </Text>
+              ) : (
+                impact.badges.map((b) => (
+                  <Badge key={b} label={b} variant="primary" size="sm" />
+                ))
+              )}
+            </View>
+          </View>
+        );
+      })()}
 
       {/* Personal & Emergency Details */}
       <View style={styles.card}>

@@ -14,7 +14,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { auth, db } from "../config/firebase";
 import { UserRole } from "../types/donor";
-import { seedDemoData, resolveRoleFromEmail, getDonors } from "../services/donorService";
+import { seedDemoData, resolveRoleFromEmail, getDonors, registerDonor, updateDonor } from "../services/donorService";
 
 export interface AuthContextType {
   user: User | null;
@@ -42,9 +42,65 @@ export default function AuthProvider({
   const [donorId, setDonorId] = useState<string>("DNR-1001");
   const [hospitalName, setHospitalName] = useState<string>("Apollo Multispecialty Hospital");
 
+  const syncDonorProfileForUser = async (currentUser: User) => {
+    try {
+      const donors = await getDonors();
+      const emailLower = currentUser.email?.toLowerCase();
+      const matched = donors.find(
+        (d) =>
+          d.userId === currentUser.uid ||
+          (emailLower && d.email?.toLowerCase() === emailLower)
+      );
+
+      if (matched) {
+        const displayName = currentUser.displayName?.trim();
+        const needsSync =
+          matched.userId !== currentUser.uid ||
+          (currentUser.email && matched.email !== currentUser.email) ||
+          (displayName && (!matched.fullName || matched.fullName === emailLower?.split("@")[0]));
+
+        if (needsSync) {
+          await updateDonor(matched.id, {
+            userId: currentUser.uid,
+            email: currentUser.email || matched.email,
+            fullName: displayName || matched.fullName,
+          });
+        }
+        setDonorId(matched.id);
+        return;
+      }
+
+      const fallbackName =
+        currentUser.displayName?.trim() ||
+        currentUser.email?.split("@")[0] ||
+        "Registered Donor";
+
+      const created = await registerDonor({
+        userId: currentUser.uid,
+        fullName: fallbackName,
+        email: currentUser.email || "",
+        phone: "",
+        dob: "1998-01-01",
+        age: 27,
+        gender: "Male",
+        address: "",
+        city: "",
+        state: "",
+        pincode: "",
+        emergencyContactName: "",
+        emergencyContactPhone: "",
+        isLabVerified: false,
+        medicalConditions: [],
+        medicalConsent: true,
+        eligibilityStatus: "ELIGIBLE",
+      });
+      setDonorId(created.id);
+    } catch (_) {}
+  };
+
   const setRole = async (newRole: UserRole) => {
     setRoleState(newRole);
-    if (newRole === "donor") {
+    if (newRole === "donor" && !auth.currentUser) {
       setDonorId("DNR-1001");
     } else if (newRole === "hospital") {
       setHospitalName("Apollo Multispecialty Hospital");
@@ -60,12 +116,18 @@ export default function AuthProvider({
         if (userDoc.exists() && userDoc.data()?.role) {
           const storedRole = userDoc.data().role as UserRole;
           await setRole(storedRole);
+          if (storedRole === "donor") {
+            await syncDonorProfileForUser(currentUser);
+          }
           return storedRole;
         }
       } catch (_) {}
     }
     const determinedRole = resolveRoleFromEmail(email, explicitRole);
     await setRole(determinedRole);
+    if (determinedRole === "donor" && currentUser) {
+      await syncDonorProfileForUser(currentUser);
+    }
     return determinedRole;
   };
 
@@ -121,17 +183,7 @@ export default function AuthProvider({
           await setRole(finalRole);
 
           if (finalRole === "donor") {
-            try {
-              const donors = await getDonors();
-              const matched = donors.find(
-                (d) =>
-                  d.userId === currentUser.uid ||
-                  d.email?.toLowerCase() === currentUser.email?.toLowerCase()
-              );
-              if (matched) {
-                setDonorId(matched.id);
-              }
-            } catch (_) {}
+            await syncDonorProfileForUser(currentUser);
           }
         }
         setAuthLoading(false);

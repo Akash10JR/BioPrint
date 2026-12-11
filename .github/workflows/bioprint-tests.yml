@@ -1,4 +1,4 @@
-name: "BioPrint Test Suite CI"
+name: "BioPrint Test Suite CI (Selenium, Appium & Safety)"
 
 on:
   push:
@@ -8,10 +8,38 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
-    name: "Run 300 Selenium & API Tests"
+  clinical-safety-tests:
+    name: "BDMS Clinical Safety & TypeScript Tests"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+
+    steps:
+      - name: "Checkout code"
+        uses: actions/checkout@v4
+
+      - name: "Setup Node.js"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: BioPrint/package-lock.json
+
+      - name: "Install Mobile/Web Dependencies"
+        working-directory: BioPrint
+        run: npm ci --ignore-scripts --legacy-peer-deps
+
+      - name: "Run BDMS Clinical Safety Unit Tests"
+        working-directory: BioPrint
+        run: npm run test:safety
+
+      - name: "Run TypeScript Typecheck"
+        working-directory: BioPrint
+        run: npm run typecheck
+
+  test:
+    name: "Run 1,500 Selenium, Appium & API Tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
 
     steps:
       - name: "Checkout code"
@@ -58,11 +86,12 @@ jobs:
           nohup npx expo start --web --port 8081 > expo.log 2>&1 &
           echo "Expo Web server started in background"
 
-      - name: "Install Test Runner Requirements"
+      - name: "Install Test Runner Requirements (Selenium, Appium, API)"
         working-directory: bioprint-tests
         run: |
           pip install -r selenium_ui/requirements.txt
           pip install -r api/requirements.txt
+          if [ -f appium_mobile/requirements.txt ]; then pip install -r appium_mobile/requirements.txt; fi
 
       - name: "Wait for Services to Hydrate"
         run: |
@@ -71,17 +100,17 @@ jobs:
           curl -I http://127.0.0.1:8000/health || true
           curl -I http://127.0.0.1:8081 || true
 
-      - name: "Run 300 Tests"
+      - name: "Run Consolidated 1,500 Tests (Selenium, Appium, API, Vuln, Baseline, Load)"
         working-directory: bioprint-tests
         env:
           HEADLESS: "true"
           BIOPRINT_WEB_URL: "http://127.0.0.1:8081"
         run: |
-          python run_all_tests.py
+          python run_all_tests_combined.py
 
-      - name: "Upload Test Report Excel"
+      - name: "Upload All Excel Test Reports"
         uses: actions/upload-artifact@v4
         with:
-          name: bioprint-selenium-report
-          path: bioprint-tests/reports/bioprint-selenium-report.xlsx
+          name: bioprint-excel-test-reports
+          path: bioprint-tests/reports/*.xlsx
           if-no-files-found: error

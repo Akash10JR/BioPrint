@@ -14,6 +14,7 @@ import {
   getBloodRequests,
   getDonations,
   getAppointments,
+  forecastBloodShortages,
 } from "../../../services/donorService";
 import {
   DonorProfile,
@@ -474,6 +475,70 @@ export default function DashboardView({
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* 7-Day AI Blood Shortage Forecast */}
+      {(() => {
+        const forecast = forecastBloodShortages(inventory, requests).filter(
+          (f) => f.riskLevel !== "STABLE"
+        );
+        return (
+          <View style={styles.card}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <View>
+                <Text style={styles.cardTitle}>7-Day Blood Shortage Forecast</Text>
+                <Text style={styles.cardSubtitle}>
+                  Projects net stock from current cold storage, 7-day expiries, and open hospital demand
+                </Text>
+              </View>
+              <Badge
+                label={forecast.length > 0 ? `${forecast.length} At-Risk Group(s)` : "All Stable"}
+                variant={forecast.length > 0 ? "danger" : "success"}
+                size="sm"
+              />
+            </View>
+
+            {forecast.length === 0 ? (
+              <Text style={{ fontSize: 13.5, color: "#059669", marginTop: 12 }}>
+                ✅ All 8 ABO/Rh blood groups are projected to remain stable over the next 7 days.
+              </Text>
+            ) : (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
+                {forecast.map((f) => (
+                  <View
+                    key={f.bloodGroup}
+                    style={{
+                      minWidth: 165,
+                      flex: 1,
+                      backgroundColor: f.riskLevel === "CRITICAL" ? "rgba(254, 242, 242, 0.85)" : "rgba(255, 251, 235, 0.85)",
+                      borderRadius: 12,
+                      padding: 12,
+                      borderWidth: 1,
+                      borderColor: f.riskLevel === "CRITICAL" ? "#FCA5A5" : "#FDE68A",
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={{ fontSize: 17, fontWeight: "700", color: f.riskLevel === "CRITICAL" ? "#DC2626" : "#B45309" }}>
+                        {f.bloodGroup}
+                      </Text>
+                      <Badge
+                        label={f.riskLevel}
+                        variant={f.riskLevel === "CRITICAL" ? "danger" : "warning"}
+                        size="sm"
+                      />
+                    </View>
+                    <Text style={{ fontSize: 12.5, color: "#0F172A", marginTop: 6, fontWeight: "500" }}>
+                      Now: {f.availableUnits} · Net 7d: {f.projectedNet7Days}
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: "#64748B", marginTop: 2 }}>
+                      {f.reason}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        );
+      })()}
     </ScrollView>
   );
 }

@@ -26,6 +26,25 @@ export default function ScannerScreenWeb({ navigation, route }: any) {
   const isWide = width >= 930;
   const isCompact = width < 700;
   const [imageUri, setImageUri] = useState<string | null>(null);
+  const [multiMode, setMultiMode] = useState(false);
+  const [multiImages, setMultiImages] = useState<string[]>([]);
+
+  const pickMultiFingerImages = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Permission required", "Please allow gallery access to select fingerprint images.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsMultipleSelection: true,
+      selectionLimit: 3,
+      quality: 1,
+    });
+    if (!result.canceled) {
+      setMultiImages(result.assets.slice(0, 3).map((a) => a.uri));
+    }
+  };
 
   useEffect(() => {
     if (route?.params?.capturedImage) setImageUri(route.params.capturedImage);
@@ -42,6 +61,14 @@ export default function ScannerScreenWeb({ navigation, route }: any) {
   };
 
   const startScan = () => {
+    if (multiMode) {
+      if (multiImages.length < 2) {
+        Alert.alert("Select 2–3 fingers", "Please select 2 or 3 fingerprint images for consensus voting.");
+        return;
+      }
+      navigation.navigate("ScanLoading", { imageUri: multiImages[0], imageUris: multiImages });
+      return;
+    }
     if (!imageUri) {
       Alert.alert("Select an image", "Choose a clear fingerprint image before starting the analysis.");
       return;
@@ -78,10 +105,33 @@ export default function ScannerScreenWeb({ navigation, route }: any) {
                 </>}
               </Pressable>
 
-              <Pressable onPress={startScan} style={({ pressed }: any) => ({ backgroundColor: imageUri ? "#2563EB" : (isDark ? "#27364D" : "#CBD5E1"), borderRadius: 12, paddingVertical: 15, alignItems: "center", justifyContent: "center", flexDirection: "row", marginTop: 16, opacity: pressed ? 0.86 : 1 })}>
-                <Feather name="aperture" size={18} color={imageUri ? "#FFFFFF" : surface.subdued} />
-                <Text style={{ color: imageUri ? "#FFFFFF" : surface.subdued, fontSize: 14, fontWeight: "800", marginLeft: 8 }}>Start analysis</Text>
+              <Pressable onPress={startScan} style={({ pressed }: any) => ({ backgroundColor: (multiMode ? multiImages.length >= 2 : Boolean(imageUri)) ? "#2563EB" : (isDark ? "#27364D" : "#CBD5E1"), borderRadius: 12, paddingVertical: 15, alignItems: "center", justifyContent: "center", flexDirection: "row", marginTop: 16, opacity: pressed ? 0.86 : 1 })}>
+                <Feather name="aperture" size={18} color={(multiMode ? multiImages.length >= 2 : Boolean(imageUri)) ? "#FFFFFF" : surface.subdued} />
+                <Text style={{ color: (multiMode ? multiImages.length >= 2 : Boolean(imageUri)) ? "#FFFFFF" : surface.subdued, fontSize: 14, fontWeight: "800", marginLeft: 8 }}>
+                  {multiMode ? `Run ${multiImages.length || 3}-Finger Consensus` : "Start analysis"}
+                </Text>
               </Pressable>
+
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+                <Pressable
+                  onPress={() => setMultiMode(!multiMode)}
+                  style={{ flex: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: multiMode ? "#2563EB" : surface.border, backgroundColor: multiMode ? "rgba(37,99,235,0.08)" : "transparent", alignItems: "center" }}
+                >
+                  <Text style={{ color: multiMode ? "#2563EB" : surface.body, fontSize: 12, fontWeight: "700" }}>
+                    {multiMode ? "✓ 3-Finger Consensus Mode" : "Switch to 3-Finger Consensus (2–3 Scans)"}
+                  </Text>
+                </Pressable>
+                {multiMode && (
+                  <Pressable
+                    onPress={pickMultiFingerImages}
+                    style={{ borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: "#0F172A", alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>
+                      Pick 2–3 ({multiImages.length}/3)
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
 
             <View style={{ width: isWide ? 360 : undefined, backgroundColor: surface.surface, borderRadius: Design.radius.xl, borderWidth: 1, borderColor: surface.border, padding: isCompact ? 20 : 24 }}>

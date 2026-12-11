@@ -18,7 +18,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { ThemeContext } from "../../context/ThemeContext";
 import { auth } from "../../config/firebase";
 
-import { predictBloodGroup } from "../../services/aiService";
+import { predictBloodGroup, predictMultiFingerBloodGroup } from "../../services/aiService";
 import { saveScanResult } from "../../services/scanService";
 import { sendScanCompleteNotification } from "../../services/notificationService";
 
@@ -31,6 +31,8 @@ export default function ScanLoadingScreen({
 
   const imageUri =
     route?.params?.imageUri || "";
+  const imageUris: string[] | undefined =
+    route?.params?.imageUris;
 
   const rotateAnim =
     useRef(new Animated.Value(0)).current;
@@ -58,15 +60,22 @@ export default function ScanLoadingScreen({
   const runPrediction = async () => {
     try {
       setStatus(
-        "Sending image to AI model..."
+        imageUris && imageUris.length > 1
+          ? `Running ${imageUris.length}-Finger Consensus AI...`
+          : "Sending image to AI model..."
       );
 
       const user = auth.currentUser;
       const prediction =
-        await predictBloodGroup(
-          imageUri,
-          user ? user.uid : undefined
-        );
+        imageUris && imageUris.length > 1
+          ? await predictMultiFingerBloodGroup(
+              imageUris,
+              user ? user.uid : undefined
+            )
+          : await predictBloodGroup(
+              imageUri,
+              user ? user.uid : undefined
+            );
 
       setStatus(
         "AI prediction completed..."
